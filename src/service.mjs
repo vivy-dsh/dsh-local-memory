@@ -1,6 +1,6 @@
 import { appendFileSync, closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import fs from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { Worker } from 'node:worker_threads'
 import { setImmediate as yieldToLoop } from 'node:timers/promises'
@@ -26,7 +26,7 @@ import { resolveSubject } from '../../_shared/subject.mjs'
 import {
   addManualMemory, archiveDecayedToFull, archiveRetiredToFull, clearFirstMeeting, compactMemoryCard, createEmptyCard,
   designateFirstMeeting, ensureFullArchiveStatsAsync, fullMemoryCardStatus, ingestBiliEntries, ingestInboxLines, loadMemoryCard, maintainMemoryCard, memoryCardStatus, mergeMemories,
-  markOwnerNotified, needsDailyDecay, normalizeCard, normalizeMemoryCardConfig, readArchiveRecordPage, recallFullMemoryAsync, redactForMemory, refreshInitialState, renderMemoryCard, resolveMemoryCardPaths, saveFullMemoryCard, saveMemoryCardOutputs, shouldNotifyOwner,
+  filterMemoryRecords, isQqConversationKey, markOwnerNotified, needsDailyDecay, normalizeCard, normalizeMemoryCardConfig, readArchiveRecordPage, recallFullMemoryAsync, redactForMemory, refreshInitialState, renderMemoryCard, resolveMemoryCardPaths, saveFullMemoryCard, saveMemoryCardOutputs, shouldNotifyOwner,
 } from './card-engine.mjs'
 
 function atomicJson(file, value) {
@@ -179,6 +179,30 @@ export function createMemoryService({ stateDir, biliMemory = null, qqFeedFile = 
     if (!value && existsSync(paths.json)) throw new Error('Memory card is corrupt; restore a backup before modifying it')
     return value || createEmptyCard()
   }
+  const sessionMapFile = qqConfigFile ? join(dirname(qqConfigFile), 'state', 'sessions.json') : null
+  function qqRuntimeSharing() {
+    try {
+      const raw = JSON.parse(readFileSync(qqConfigFile, 'utf8'))
+      const ids = value => Array.isArray(value) ? [...new Set(value.map(item => String(item ?? '').trim()).filter(id => /^\d+$/.test(id)))] : []
+      const owner = String(raw.ownerQQ ?? '').trim()
+      return {
+        ownerPrivateKey: /^\d+$/.test(owner) ? `private:${owner}` : '',
+        privateAllowedGroups: ids(raw.allow?.groups),
+        privateDeniedGroups: ids(raw.deny?.groups),
+        allowAllWhenEmpty: raw.allowAllWhenEmpty === true,
+      }
+    } catch { return {} }
+  }
+  function cardPromptConversationKey(agentId) {
+    const target = String(agentId ?? '').trim()
+    if (!target || !sessionMapFile) return ''
+    try {
+      const raw = JSON.parse(readFileSync(sessionMapFile, 'utf8'))
+      if (!raw?.sessions || typeof raw.sessions !== 'object' || Array.isArray(raw.sessions)) return ''
+      const matches = Object.entries(raw.sessions).filter(([key, sessionId]) => isQqConversationKey(key) && String(sessionId ?? '') === target)
+      return matches.length === 1 ? matches[0][0] : ''
+    } catch { return '' }
+  }
   async function ensureSubject() {
     if (subjectCache) return subjectCache
     const resolve = subject ?? (() => resolveSubject({ env: process.env }))
@@ -227,14 +251,28 @@ export function createMemoryService({ stateDir, biliMemory = null, qqFeedFile = 
       ? paths.json
       : (platform === 'bili' ? paths.promptBili : paths.promptQq)
   }
-  function platformCardFingerprint(platform) {
-    try { const info = statSync(platformCardSource(platform)); return `${info.size}:${info.mtimeMs}` }
-    catch { return 'missing' }
+  function platformCardFingerprint(platform, conversationKey = '') {
+    const files = platform === 'qq'
+      ? [paths.json, configFile, qqConfigFile, sessionMapFile].filter(Boolean)
+      : [platformCardSource(platform)]
+    return JSON.stringify([platform, conversationKey, files.map(file => {
+      try { const info = statSync(file); return `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}` }
+      catch (error) { return error?.code === 'ENOENT' ? 'missing' : `error:${error?.code ?? 'unknown'}` }
+    })])
   }
-  function platformCardText(platform) {
+  function platformCardText(platform, conversationKey = '') {
     if (config().enabled === false) return ''
     if (!existsSync(paths.json)) return ''
+    if (platform === 'qq' && !isQqConversationKey(conversationKey)) return ''
     if (typeof biliMemory?.neutralizeEntries !== 'function') {
+      if (platform === 'qq' || platform === 'all') {
+        const current = card(), cfg = config()
+        return renderMemoryCard(current, {
+          config: cfg, platform, conversationKey,
+          runtimeSharing: platform === 'qq' ? qqRuntimeSharing() : {},
+          maxChars: platform === 'bili' ? cfg.injectMaxChars.bili : cfg.injectMaxChars.qq,
+        }).trim()
+      }
       const file = platformCardSource(platform)
       return existsSync(file) ? readFileSync(file, 'utf8').trim() : ''
     }
@@ -242,7 +280,11 @@ export function createMemoryService({ stateDir, biliMemory = null, qqFeedFile = 
     const sanitized = biliMemory.neutralizeEntries(current.records.filter(record => record.scope === 'bili' || record.platform === 'bili'))
     let index = 0
     const view = { ...current, records: current.records.map(record => record.scope === 'bili' || record.platform === 'bili' ? sanitized[index++] : record) }
-    return renderMemoryCard(view, { config: cfg, platform, maxChars: cfg.injectMaxChars[platform] }).trim()
+    return renderMemoryCard(view, {
+      config: cfg, platform, conversationKey,
+      runtimeSharing: platform === 'qq' ? qqRuntimeSharing() : {},
+      maxChars: cfg.injectMaxChars[platform === 'bili' ? 'bili' : 'qq'],
+    }).trim()
   }
   function journalSnapshot() {
     try { const st = statSync(eventsFile); return { fingerprint: `${st.dev}:${st.ino}:${st.size}:${st.mtimeMs}`, identity: `${st.dev}:${st.ino}`, size: st.size } }
@@ -956,15 +998,16 @@ export function createMemoryService({ stateDir, biliMemory = null, qqFeedFile = 
       atomicJson(paths.json, current)
       return { ok: true, notified: true, level }
     }) },
-    context(platform) { return serial(async () => {
+    context(platform, conversationKey = '') { return serial(async () => {
       if (!['qq', 'bili'].includes(platform)) throw new Error('Unknown memory context platform')
+      if (platform === 'qq' && !isQqConversationKey(conversationKey)) return ''
       await prepareContext()
-      const cardText = platformCardText(platform)
+      const cardText = platformCardText(platform, conversationKey)
       return [cardText, platform === 'bili' ? qqSync.text() : ''].filter(Boolean).join('\n\n')
     }, { prepareArchive: false }) },
     previews() { return serial(async () => {
       await prepareContext()
-      return { ok: true, qq: platformCardText('qq'), bili: [platformCardText('bili'), qqSync.text()].filter(Boolean).join('\n\n') }
+      return { ok: true, qq: platformCardText('all'), bili: [platformCardText('bili'), qqSync.text()].filter(Boolean).join('\n\n') }
     }, { prepareArchive: false }) },
     biliBriefPreview() { return serial(() => {
       const enabled = config().enabled !== false && config().includeBiliInQq !== false
@@ -1227,8 +1270,9 @@ export function createMemoryService({ stateDir, biliMemory = null, qqFeedFile = 
     contextSnapshot(input = {}) { return buildContextSnapshot(input) },
     // 常驻卡注入（card-prompt.mjs）：同步取配置、卡文本与廉价指纹。
     cardInjectionConfig() { return injectionConfig() },
-    cardPromptText(platform = 'qq') { return platformCardText(platform) },
-    cardPromptFingerprint(platform = 'qq') { return platformCardFingerprint(platform) },
+    cardPromptConversationKey,
+    cardPromptText(platform = 'qq', conversationKey = '') { return platformCardText(platform, conversationKey) },
+    cardPromptFingerprint(platform = 'qq', conversationKey = '') { return platformCardFingerprint(platform, conversationKey) },
     actmemStatus() { return serial(async () => {
       const exists = existsSync(paths.json)
       const loaded = exists ? loadMemoryCard(paths) : null

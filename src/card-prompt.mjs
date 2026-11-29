@@ -21,6 +21,7 @@
  */
 
 import { createHash } from 'node:crypto'
+import { isQqConversationKey } from './card-engine.mjs'
 
 /** 稳定的 context 名；同名的 scoped context 会遮蔽它。 */
 export const CARD_CONTEXT_NAME = 'actmem:card'
@@ -76,13 +77,14 @@ const digest = text => createHash('sha256').update(text).digest('hex')
 /**
  * 造一个 context 文本 provider：同步、按需、失败不炸装配。
  *
- * @param options.read - 同步取卡文本：`platform => string`。
+ * @param options.read - 同步取卡文本：`(platform, conversationKey, agent) => string`。
+ * @param options.resolveConversationKey - 把当前 DSH agent 映射为 SurfCore QQ conversation key。
  * @param options.config - 同步取当前配置：`() => normalized`。
  * @param options.fingerprint - 可选的廉价指纹（如源文件 size:mtime）；命中即跳过 read。
  * @param options.warn - 读取失败时的告警出口。
  * @returns `{ text(agent) }`。
  */
-export function createCardPromptProvider({ read, config, fingerprint = null, warn = () => {} }) {
+export function createCardPromptProvider({ read, config, resolveConversationKey = () => '', fingerprint = null, warn = () => {} }) {
   let cached = { key: null, hash: null, text: '' }
   return {
     text(agent) {
@@ -92,15 +94,20 @@ export function createCardPromptProvider({ read, config, fingerprint = null, war
         return ''
       }
       if (!cardInjectionAllowed(agent, current)) return ''
+      let conversationKey = ''
+      if (current.platform === 'qq') {
+        try { conversationKey = String(resolveConversationKey(agent) ?? '').trim() } catch { conversationKey = '' }
+        if (!isQqConversationKey(conversationKey)) return ''
+      }
       let key = null
       if (fingerprint !== null) {
-        // 指纹必须带平台：换变体时即使源文件没动，也要重新渲染。
-        try { key = `${current.platform}:${fingerprint(current.platform)}` } catch { key = null }
+        // 指纹包含平台和 QQ 会话；同一张卡换会话时不能复用别人的渲染结果。
+        try { key = `${current.platform}:${conversationKey}:${fingerprint(current.platform, conversationKey, agent)}` } catch { key = null }
       }
       if (key !== null && key === cached.key) return cached.text
       let text
       try {
-        text = String(read(current.platform) ?? '').trim()
+        text = String(read(current.platform, conversationKey, agent) ?? '').trim()
       } catch (error) {
         warn(`记忆卡注入读取失败：${error?.message ?? error}`)
         cached = { key: null, hash: null, text: '' }
@@ -132,8 +139,9 @@ export function registerCardPrompt(ctx, service, { warn = message => console.war
     return undefined
   }
   const provider = createCardPromptProvider({
-    read: platform => service.cardPromptText(platform),
-    fingerprint: platform => service.cardPromptFingerprint(platform),
+    read: (platform, conversationKey) => service.cardPromptText(platform, conversationKey),
+    resolveConversationKey: agent => service.cardPromptConversationKey(agent?.id),
+    fingerprint: (platform, conversationKey) => service.cardPromptFingerprint(platform, conversationKey),
     config: () => normalizeCardInjectionConfig(service.cardInjectionConfig()),
     warn,
   })

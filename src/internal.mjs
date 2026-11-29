@@ -7,7 +7,7 @@ export function registerMemoryInternal(ctx, home, service) {
     if (method === 'POST' && path === '/session/read') return { ok: true, ...await service.sessions.read(body.key) }
     if (method === 'POST' && path === '/session/write') return { ok: true, ...await service.sessions.write(body.key, body.value, body.revision) }
     if (method === 'POST' && path === '/session/touch-topics') return { ok: true, ...await service.sessions.touchTopics(body.key, body.topics, body.at, { hashed: body.hashed === true }) }
-    if (method === 'GET' && path === '/context/qq') return { ok: true, text: await service.context('qq') }
+    if (method === 'POST' && path === '/context/qq') return { ok: true, text: await service.context('qq', body.conversationKey) }
     if (method === 'GET' && path === '/context/bili') return { ok: true, text: await service.context('bili') }
     if (method === 'GET' && path === '/card') return service.snapshot()
     if (method === 'GET' && path === '/archive-out/status') return service.archiveOutStatus()
