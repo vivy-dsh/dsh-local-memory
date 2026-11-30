@@ -124,7 +124,7 @@ POST /bili/refresh /bili/share-history/restore
 POST /session /session/restore /session/database-restore /session/dedupe
 POST /settings/module /closure/assess /closure/save /closure/reopen
 POST /slang/upsert /slang/delete /slang/apply-extraction /slang/apply-research
-GET  /actmem/status; POST /actmem/add /actmem/update
+GET  /actmem/status /actmem/proposals; POST /actmem/add /actmem/update /actmem/decide-pin
 POST /history/catchup /context/snapshot
 ```
 
@@ -132,7 +132,9 @@ POST /history/catchup /context/snapshot
 
 ## 面板
 
-面板按「概览 / 记忆卡 / 设置」三个标签组织，会话、同步与备份收在设置页。
+面板按「概览 / 记忆卡 / 设置」三个标签组织，会话、同步与备份收在设置页。「记忆卡」页里的
+「常驻提案」卡是常驻（`pinned`）的人工入口：列出待批提案并批准/拒绝，**不能造提案**——
+提案只能由模型经 `memory_card_propose_pin` 入队。
 
 概览只读展示记忆状态、归档出站、最近记忆与隐私边界。归档出站来自 `snapshot.archiveOut`，显示待投递、冲突、已确认、无效的数量和最近错误；它不提供全量归档浏览、归档搜索或归档容量上限设置。面板不再调用 `/archive`、`/archive/preview`、`/archive/status` 与 `/archive/record`，这些只读端点保留给本机兼容调用；归档投递仍由内部 ArchiveIntent/回执流程处理。
 
@@ -229,6 +231,21 @@ B 站刷新在内部调用中超时为 10 分钟；其余调用默认 65 秒。�
 - 每个文件先复制到备份目录并校验 sha256，再发布到目标目录。
 - 目标目录已存在时整体拒绝，不覆盖；已完成时再次执行只补录旧备份。
 - `memory/migration.json` 记录来源、时间和备份路径。缺少标记时才读取旧路径。
+
+### 一次性数据修复：legacy 记录的 scope
+
+早期归队简报以 `scope:'qq'` + 空 `conversationKey` 落盘。空 key 绑不到任何群，而 QQ 会话渲染
+一定带着 key —— 这批记录在 QQ 侧不可达，`local` 又不收别人那份，结果**谁都看不到**。
+
+```sh
+node scripts/migrate-scope.mjs --dry-run            # 只报数
+node scripts/migrate-scope.mjs --apply              # 备份 → 迁移 → 重写派生文件
+node scripts/migrate-scope.mjs --revert <备份文件>    # 回滚（回滚前也留现场）
+```
+
+判据只有一条：`scope === 'qq'` 且 `conversationKey` 为空。追加式、幂等，命中 0 条直接返回。
+迁移痕迹写进 `card.meta.scopeMigration`（记录本身是字段白名单，自定义字段会被读盘丢掉）。
+
 
 ## 测试
 
