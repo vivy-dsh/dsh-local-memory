@@ -92,6 +92,16 @@ export function registerMemoryHttp(ctx, service) {
         if (!String(req.headers['content-type'] ?? '').toLowerCase().includes('application/json')) return fail(415, 'JSON_REQUIRED', '请求必须使用 JSON', '刷新页面后重试')
         return send(res, 200, await service.updateOwnerAlert(await readBody(req)))
       }
+      // 常驻（pinned）提案：面板只能「列出待批」和「裁决」，不能凭空造提案。
+      // 提案由模型经 memory_card_propose_pin 入队；面板这一侧是人读、人批的入口。
+      if (url.pathname === `${prefix}/actmem/proposals` && req.method === 'GET') {
+        return send(res, 200, await service.pendingPins())
+      }
+      if (url.pathname === `${prefix}/actmem/decide-pin` && req.method === 'POST') {
+        if (!String(req.headers['content-type'] ?? '').toLowerCase().includes('application/json')) return fail(415, 'JSON_REQUIRED', '请求必须使用 JSON', '刷新页面后重试')
+        const body = await readBody(req)
+        return send(res, 200, await service.decidePin({ id: body.id, decision: body.decision, decidedBy: 'panel' }))
+      }
       if (url.pathname === `${prefix}/owner-alert/check` && req.method === 'POST') {
         if (!String(req.headers['content-type'] ?? '').toLowerCase().includes('application/json')) return fail(415, 'JSON_REQUIRED', '请求必须使用 JSON', '刷新页面后重试')
         await readBody(req)

@@ -140,6 +140,7 @@ window.__ModuleLoader__.load({
       const [biliRefreshing, setBiliRefreshing] = useState(false)
       const [restoreNeedsRefresh, setRestoreNeedsRefresh] = useState(false)
       const [activeTab, setActiveTab] = useState('overview')
+      const [pinnedProposals, setPinnedProposals] = useState(null)
       const refreshGeneration = useRef(0)
       const qqRevision = useRef(0)
       const bodyRef = useRef(null)
@@ -158,6 +159,21 @@ window.__ModuleLoader__.load({
         return !failure
       }, [])
       useEffect(() => { void refresh() }, [refresh])
+      // 常驻提案只在「记忆卡」页用到，按需加载而不是并进 refresh：
+      // 概览页没必要为它多打一次请求。
+      const loadProposals = useCallback(async () => {
+        try { setPinnedProposals(await request('/actmem/proposals')) } catch (e) { setPinnedProposals({ proposals: [], total: 0, pinnedCount: 0, error: e.message }) }
+      }, [])
+      useEffect(() => { if (activeTab === 'card') void loadProposals() }, [activeTab, loadProposals])
+      async function decidePin(id, decision) {
+        setBusy(true)
+        try {
+          await request('/actmem/decide-pin', { id, decision })
+          setNotice(decision === 'approved' ? '已批准为常驻，这条记忆不再衰减。' : '已拒绝，这条记忆保持普通状态。')
+          setError('')
+          await Promise.all([refresh(), loadProposals()])
+        } catch (e) { setError(e.message) } finally { setBusy(false) }
+      }
       useEffect(() => {
         if (!sessionKey) { setSession(null); setSessionBackups([]); return }
         let cancelled = false
@@ -465,6 +481,27 @@ window.__ModuleLoader__.load({
           actions([button('查看记忆卡原文', async () => { setBusy(true); try { setCardPreview(await request('/card/preview')); setError('') } catch (e) { setError(e.message) } finally { setBusy(false) } })]),
           cardPreview ? h('div', null, cardPreview.truncated ? h('p', { className: 'mp-hint' }, '仅显示前 200 KB。') : null, pre(cardPreview.text || '（暂无记忆卡）')) : null,
         ], { key: 'card' }),
+        card('常驻提案', [
+          h('p', null, pinnedProposals
+            ? `待批 ${pinnedProposals.total ?? 0} 条 · 已常驻 ${pinnedProposals.pinnedCount ?? 0}/5`
+            : '正在读取…'),
+          h('p', { className: 'mp-hint' }, '模型只能提议，批准必须由人来做。批准后这条记忆永久保留、不再衰减，占掉 5 个常驻位之一。'),
+          pinnedProposals?.error ? h('p', { className: 'mp-hint' }, `读取失败：${pinnedProposals.error}`) : null,
+          pinnedProposals && (pinnedProposals.proposals || []).length === 0
+            ? h('p', { className: 'mp-empty' }, '没有待批的常驻提案。')
+            : null,
+          ...(pinnedProposals?.proposals || []).map(item => h('div', { key: item.id, className: 'mp-row' },
+            h('div', null,
+              h('p', null, item.reason || '（这条提案没有写理由）'),
+              h('p', { className: 'mp-hint' },
+                `记忆 ${item.recordId}`,
+                item.stale ? ' · 已超过 30 天' : '',
+                item.proposedAt ? ` · 提议于 ${String(item.proposedAt).slice(0, 16).replace('T', ' ')}` : '')),
+            actions([
+              button('批准常驻', () => decidePin(item.id, 'approved'), { kind: 'primary', disabled: busy || (pinnedProposals.pinnedCount ?? 0) >= 5 }),
+              button('拒绝', () => decidePin(item.id, 'rejected'), { disabled: busy }),
+            ]))),
+        ], { key: 'pins' }),
         card('记录一条记忆', [
           h('textarea', { value: text, onChange: e => setText(e.target.value), placeholder: '写下一条记忆', 'aria-label': '记忆内容' }),
           grid([
