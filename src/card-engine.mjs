@@ -417,8 +417,8 @@ function normalizeRecord(item) {
     revision: clampInt(raw.revision, 1, 1, 1_000_000),
     provenance: readProvenance(raw.provenance),
     relations: readRelations(raw.relations),
-    platform: ['qq', 'bili', 'shared', 'pet'].includes(raw.platform) ? raw.platform : (SOURCE_PLATFORM[raw.source] ?? 'shared'),
-    scope: ['qq', 'bili', 'shared', 'pet'].includes(raw.scope) ? raw.scope : 'qq',
+    platform: ['qq', 'bili', 'shared', 'local', 'pet'].includes(raw.platform) ? raw.platform : (SOURCE_PLATFORM[raw.source] ?? 'shared'),
+    scope: ['qq', 'bili', 'shared', 'local', 'pet'].includes(raw.scope) ? raw.scope : 'qq',
     kind: String(raw.kind ?? 'event'),
     title: short(title, 80),
     text: String(text).slice(0, 1200),
@@ -2078,6 +2078,8 @@ export function filterMemoryRecords(card, { platform = 'qq', config = {}, conver
     if (platform === 'qq' && (record.scope === 'bili' || record.platform === 'bili')) return cfg.includeBiliInQq;
     if (platform === 'bili') {
       // Private conversations never cross platforms, even when public QQ sharing is enabled.
+      // `local` 是本机专用：它连「可公开回忆」都不算，任何外部平台都不该看到。
+      if (record.scope === 'local' || record.platform === 'local') return false;
       if (record.private === true || record.scope === 'pet' || record.source === 'qq-private'
         || String(record.conversationKey ?? '').startsWith('private:')
         || (record.scope === 'qq' && record.source === 'manual')) return false;
@@ -2085,10 +2087,23 @@ export function filterMemoryRecords(card, { platform = 'qq', config = {}, conver
       const publicGroup = record.source === 'qq-group' || Boolean(record.groupId) || String(record.conversationKey ?? '').startsWith('group:');
       return cfg.includeQqInBili && record.scope === 'qq' && publicGroup && sanitizeText(record.text || record.title, { dropUnsafeLines: true, keepNumbers: false }).ok;
     }
-    // QQ prompt blocks are always conversation-scoped. No key means no records.
-    if (platform !== 'qq' || !isQqConversationKey(current)) return false;
+    // QQ prompt blocks are conversation-scoped. No key means no records.
+    if (platform !== 'qq') return false;
+    if (!isQqConversationKey(current)) {
+      // 没有 QQ 会话 key 时仍要放行「本机通用」记录（`local`，以及无会话归属的 manual）：
+      // 归队简报就是这一类。它们不代表任何一个 QQ 会话，因此不存在跨会话泄漏问题。
+      // 有 conversationKey 或其他会话归属的记录一律不放行，隔离语义不变。
+      return record.scope === 'local' || record.platform === 'local'
+        ? !record.conversationKey
+        : false;
+    }
     if (currentGroup) {
       if (recordIsPrivate(record) || record.platform === 'pet' || record.scope === 'pet') return false;
+      // `local` 记录按自己的 key 走：不绑会话的本机记录进任何会话，
+      // 绑了某个会话的就只属于那个会话（否则 A 群的私有内容会漏进 B 群）。
+      if (record.scope === 'local' || record.platform === 'local') {
+        return String(record.conversationKey ?? '') ? record.conversationKey === current : true;
+      }
       if (record.source === 'manual') return true;
       const gid = recordGroupId(record);
       return Boolean(gid && allowedGroups.has(gid));
@@ -2098,6 +2113,10 @@ export function filterMemoryRecords(card, { platform = 'qq', config = {}, conver
     const isOwnerPrivate = Boolean(ownerKey) && current === ownerKey;
     const key = String(record.conversationKey ?? '');
     if (recordIsPrivate(record)) return key ? key === current : isOwnerPrivate;
+    // `local` 记录不绑定任何会话（归队简报就落在这里）。它不是「某个群的事」，
+    // 而是本机对主人的整体认知，私聊里必须看得见——这也正是它不叫 qq 板块的原因。
+    // 有 conversationKey 的 local 记录仍然按会话隔离，避免把 A 会话的私有内容带进 B。
+    if (record.scope === 'local' || record.platform === 'local') return key ? key === current : true;
     if (!isOwnerPrivate || sharing.privateReadsGroups !== true || record.source === 'manual'
       || record.platform === 'pet' || record.scope === 'pet'
       || (record.platform !== 'qq' && record.scope !== 'qq')) return false;
@@ -2155,6 +2174,7 @@ function sectionize(card, { platform = 'all', now = Date.now(), config = {}, con
       continue;
     }
     if (record.platform === 'pet' || record.scope === 'pet') push(petModule, record);
+    else if (record.scope === 'local' || record.platform === 'local') push(recent, record);
     else if (record.platform === 'bili' || record.scope === 'bili' || record.scope === 'shared') push(biliModule, record);
     else push(qqModule, record);
   }
@@ -2462,19 +2482,39 @@ export function maintainMemoryCard({
   };
 }
 
+/** 溯源锚点的形状：`session:<DSH session id>`。前缀让人一眼分辨它不是内容哈希。 */
+const SESSION_ANCHOR = /^session:[A-Za-z0-9_-]{1,128}$/;
+
+/**
+ * 把外部传入的会话 id 变成 `provenance.externalId` 可用锚点。
+ * 非法或缺失返回 undefined —— 溯源缺失不该让写入失败。
+ * @param sessionId - 裸的 DSH 会话 id（`session-<uuid>`），或已经带 `session:` 前缀。
+ */
+export function sessionAnchor(sessionId) {
+  if (typeof sessionId !== 'string') return undefined;
+  const raw = sessionId.trim();
+  if (raw.length === 0) return undefined;
+  const anchored = raw.startsWith('session:') || raw.startsWith('session-') ? `session:${raw.replace(/^session:/, '')}` : `session:${raw}`;
+  return SESSION_ANCHOR.test(anchored) ? anchored : undefined;
+}
+
 /** 手动加一条记忆（控制台用）。 */
-export function addManualMemory(card, { text, title = '', importance, scope = 'qq', tags = [] }, config = {}, now = Date.now(), evicted = null) {
+export function addManualMemory(card, { text, title = '', importance, scope = 'qq', tags = [], sessionId }, config = {}, now = Date.now(), evicted = null) {
   const cfg = normalizeMemoryCardConfig(config);
+  const anchor = sessionAnchor(sessionId);
   return addMemoryRecord(card, {
     source: 'manual',
     sourceId: `manual:${hash(`${now}|${text}`, 12)}`,
+    // 有会话锚点就写进 provenance.externalId，卡片据此反查原会话；
+    // 没有就沿用旧的 `manual:<hash>`（既有调用方与历史记录不受影响）。
+    ...(anchor === undefined ? {} : { provenance: { source: 'manual', at: iso(now), externalId: anchor } }),
     text,
     title: title || `手动记下：${short(text, 24)}`,
     isOwner: false,
     direct: true,
     manualImportance: Number.isFinite(Number(importance)) ? Number(importance) : 60,
-    scope: scope === 'bili' || scope === 'shared' ? scope : 'qq',
-    platform: scope === 'bili' ? 'bili' : (scope === 'shared' ? 'shared' : 'qq'),
+    scope: ['bili', 'shared', 'local'].includes(scope) ? scope : 'qq',
+    platform: scope === 'bili' ? 'bili' : (scope === 'shared' ? 'shared' : (scope === 'local' ? 'local' : 'qq')),
     tags: ['manual', ...asArray(tags)],
     manual: true,
     createdAt: now,

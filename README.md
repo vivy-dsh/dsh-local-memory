@@ -138,6 +138,56 @@ POST /history/catchup /context/snapshot
 
 设置页的数值项只保留衰减卡字数/记录上限、管理员保护阈值、全量卡大小上限与注入/遗忘周期；`fullMaxRecords`、`fullMarkdownMaxBytes` 不再由面板写入。
 
+## 模型工具：记忆卡
+
+四个工具读写的是**活跃记忆卡**（有衰减、有清晰度、有常驻位的那张），不是长期归档。
+
+| 工具 | 作用 |
+| --- | --- |
+| `memory_card_recall` | 读卡；可按关键词过滤，返回 id / 清晰度 / 重要度 / 是否常驻 |
+| `memory_card_remember` | 写一条（`scope` 固定 `local`，可带 `importance`） |
+| `memory_card_forget` | 遗忘一条（常驻的拒绝，必须先取消常驻） |
+| `memory_card_propose_pin` | **提议**常驻（不生效） |
+
+### 为什么常驻只能提议
+
+`pinned` 是卡里唯一的永久豁免（`targetClarity` 第一行直接 `return 'vivid'`：永不衰减、
+永不淘汰、进「永远不会忘的」），而配额只有 5 条（`anchors`）。
+
+**自动 pin 的路径被主动删过**——`card-engine.mjs:1773` 记着这件事：「升级成
+`kind:'first'` 并 pin 进永久位 —— 一句 "111" 就能占住「永远不会忘的」」。
+所以这里刻意把权限拆开：
+
+```
+模型  --memory_card_propose_pin-->  pending-pins.json（只是排队）
+用户  --面板 / 明确指令-------->  decidePin(approved) --> 真正 pin
+```
+
+模型拿不到任何直达 pin 的工具；`/actmem/pin` 这条 IPC 只服务于人的裁决。
+
+### 提案账本
+
+`$DSH_HOME/memory/data/pending-pins.json`：
+
+```json
+{ "version": 1, "proposals": [
+  { "id": "pin_<uuid>", "recordId": "mem_xxx", "reason": "为什么值得常驻",
+    "proposedBy": "agent", "proposedAt": "2026-11-30T07:50:00.000Z",
+    "status": "pending", "decidedAt": null, "decidedBy": null }
+] }
+```
+
+规则：
+
+- **理由必填**，至少 10 个字（`MIN_REASON_CHARS`）；「可能有用」不构成一个决定
+- **同一 `recordId` 幂等**：已有 pending 就不再追加，否则反复提议会刷满队列
+- 已常驻的、不存在的记录一律拒绝（`PIN_ALREADY_PINNED` / `PIN_RECORD_NOT_FOUND`）
+- 待办列表默认最多回 20 条（`MAX_PENDING_LISTED`），新的在前
+- 超过 `STALE_AFTER_DAYS`（30 天）的提案标 `stale` 但**保留在盘上**——删掉会连
+  「当时为什么想记住它」这段判断一起消失
+- 已裁决的提案不能翻转（`PIN_PROPOSAL_DECIDED`）：否则一次拒绝可以被事后改成批准
+- 账本损坏时整份降级为空，不让记忆插件起不来，也不重放历史批准
+
 ## 组件内部 API
 
 前缀 `/dsh-memory/internal`，仅回环地址，且要求请求头 `x-component-token` 与
@@ -158,6 +208,7 @@ POST /slang/extraction-prompt /slang/research-prompt
 POST /slang/apply-extraction /slang/apply-research
 POST /history/catchup /context/snapshot
 GET  /archive-out/status; POST /archive-out/drain
+POST /actmem/pin /actmem/propose-pin /actmem/decide-pin; GET /actmem/proposals
 ```
 
 `/actmem/add` 与 `/actmem/update` 是同一套手动动作的写入口：`add` 走 `addManualMemory`

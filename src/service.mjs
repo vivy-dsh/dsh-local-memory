@@ -21,6 +21,7 @@ import { buildContextSnapshot } from './context-snapshot.mjs'
 import { dedupeSessionMappings } from './session-map.mjs'
 import { ACTMEM_SCHEMA_VERSION, ActMemError, anchorCard, bumpRevision, inspectActMem, readRelations } from './actmem.mjs'
 import { createArchiveOutbox, normalizeArchiveOutConfig } from './archive-out.mjs'
+import { createPendingPinStore, PendingPinError } from './pending-pins.mjs'
 import { isSubjectId } from '../../_shared/contracts.mjs'
 import { resolveSubject } from '../../_shared/subject.mjs'
 import {
@@ -65,6 +66,7 @@ export function createMemoryService({ stateDir, biliMemory = null, qqFeedFile = 
   const manualActionFile = join(paths.dir, 'manual-action-pending.json')
   const settingsPending = join(paths.dir, 'settings-pending.json')
   const restorePending = join(paths.dir, 'restore-pending.json')
+  const pendingPins = createPendingPinStore({ stateDir: paths.dir })
   const backupDir = join(stateDir, 'backups')
   const closureFile = join(paths.dir, 'closures.json')
   const slangFile = join(paths.dir, 'slang.json')
@@ -263,7 +265,12 @@ export function createMemoryService({ stateDir, biliMemory = null, qqFeedFile = 
   function platformCardText(platform, conversationKey = '') {
     if (config().enabled === false) return ''
     if (!existsSync(paths.json)) return ''
-    if (platform === 'qq' && !isQqConversationKey(conversationKey)) return ''
+    // 没拿到 QQ 会话 key 不代表「没东西给这个会话看」：`local` 记录（归队简报）
+    // 不绑定任何会话，任何本机会话都读得到。过滤交给 filterMemoryRecords，
+    // 它会放行无归属的 local，同时挡住有 conversationKey 的记录。
+    // `cardInjection.genericFallback === false` 可显式关掉这个回退。
+    if (platform === 'qq' && !isQqConversationKey(conversationKey)
+      && injectionConfig().genericFallback === false) return ''
     if (typeof biliMemory?.neutralizeEntries !== 'function') {
       if (platform === 'qq' || platform === 'all') {
         const current = card(), cfg = config()
@@ -617,8 +624,16 @@ export function createMemoryService({ stateDir, biliMemory = null, qqFeedFile = 
   }
   function safeManualPayload(action, payload) {
     if (action === 'add') {
-      const scope = payload.scope === 'bili' || payload.scope === 'shared' ? payload.scope : 'qq'
+      // `local` 必须放行：它是归队简报与记忆卡工具写入本机记录用的 scope，
+      // 白名单漏掉它会被静默降级成 qq —— 于是「写进去了却谁都不该看」。
+      const scope = ['bili', 'shared', 'local'].includes(payload.scope) ? payload.scope : 'qq'
+      // 溯源锚点：合法的 `sessionId` 放行，形状不对就丢掉（不抛错——溯源缺失
+      // 不该让写入失败，卡片内容仍然有价值）。
+      const sessionId = typeof payload.sessionId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(payload.sessionId)
+        ? payload.sessionId
+        : undefined
       return { scope, text: redactForMemory(payload.text, { scope: scope === 'qq' ? 'qq' : 'bili' }), title: redactForMemory(payload.title ?? '', { scope, maxChars: 100 }), importance: Number.isFinite(Number(payload.importance)) ? Number(payload.importance) : undefined,
+        ...(sessionId === undefined ? {} : { sessionId }),
         tags: Array.isArray(payload.tags) ? payload.tags.map(tag => redactForMemory(String(tag), { scope, maxChars: 100 })) : [] }
     }
     if (action === 'merge-memories' || action === 'set-first-meet') {
@@ -871,6 +886,25 @@ export function createMemoryService({ stateDir, biliMemory = null, qqFeedFile = 
     operation.finally(() => { if (stagedBiliRefresh === operation) stagedBiliRefresh = null }).catch(() => {})
     return operation
   }
+  /**
+   * 手动动作的唯一实现。抽出来是为了让 `decidePin` 能在**同一条 serial 队列内**
+   * 直接复用：`action()` 自己也走 `serial()`，队列内再调它会等自己 → 死锁。
+   */
+  async function runManualAction(action, payload = {}) {
+    await processPending()
+    mkdirSync(paths.dir, { recursive: true, mode: 0o700 })
+    const cfg = config(), now = Date.now()
+    if (action === 'maintain' && cfg.enabled === false) return { ok: true, disabled: true }
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Invalid memory action payload')
+    payload = safeManualPayload(action, payload)
+    const { card: current } = await prepareActMem()
+    if (action !== 'maintain') applyManualAction(current, action, payload, cfg, now)
+    backupCard()
+    const pending = { version: 1, id: randomUUID(), action, payload, now, config: JSON.stringify(cfg), archive: archiveSnapshot() }
+    atomicJson(manualActionFile, pending)
+    return resumeManualAction({ fresh: true })
+  }
+
   const api = {
     dispose() {
       if (!disposePromise) {
@@ -1122,20 +1156,7 @@ export function createMemoryService({ stateDir, biliMemory = null, qqFeedFile = 
       }
       return { ok: true }
     }) },
-    action(action, payload = {}) { return serial(async () => {
-      await processPending()
-      mkdirSync(paths.dir, { recursive: true, mode: 0o700 })
-      const cfg = config(), now = Date.now()
-      if (action === 'maintain' && cfg.enabled === false) return { ok: true, disabled: true }
-      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Invalid memory action payload')
-      payload = safeManualPayload(action, payload)
-      const { card: current } = await prepareActMem()
-      if (action !== 'maintain') applyManualAction(current, action, payload, cfg, now)
-      backupCard()
-      const pending = { version: 1, id: randomUUID(), action, payload, now, config: JSON.stringify(cfg), archive: archiveSnapshot() }
-      atomicJson(manualActionFile, pending)
-      return resumeManualAction({ fresh: true })
-    }) },
+    action(action, payload = {}) { return serial(() => runManualAction(action, payload)) },
     updateModuleSettings(section, changes) { return serial(async () => {
       if (!['closure', 'slang', 'history'].includes(section)) throw new Error('Unknown memory module settings')
       if (!changes || typeof changes !== 'object' || Array.isArray(changes)) throw new Error('Invalid memory module settings')
@@ -1273,6 +1294,59 @@ export function createMemoryService({ stateDir, biliMemory = null, qqFeedFile = 
     cardPromptConversationKey,
     cardPromptText(platform = 'qq', conversationKey = '') { return platformCardText(platform, conversationKey) },
     cardPromptFingerprint(platform = 'qq', conversationKey = '') { return platformCardFingerprint(platform, conversationKey) },
+    /** 待办常驻提案 + 卡上当前常驻，放在一起才能判断还有没有空位。 */
+    pendingPins() { return serial(async () => {
+      const listed = pendingPins.pending()
+      const { card: current } = await prepareActMem()
+      const pinned = (current.records ?? []).filter(record => record.pinned === true)
+      return {
+        ok: true,
+        ...listed,
+        pinnedCount: pinned.length,
+        pinned: pinned.map(record => ({
+          id: record.id, title: record.title ?? '', text: String(record.text ?? '').slice(0, 200),
+        })),
+      }
+    }, { prepareArchive: false }) },
+    /**
+     * 入队一条常驻提案。**只写账本，不动卡**——批准才由 `decidePin` 执行。
+     * @param payload - `{ recordId, reason, proposedBy }`。
+     */
+    proposePin(payload = {}) { return serial(async () => {
+      const { card: current } = await prepareActMem()
+      const recordId = String(payload.recordId ?? '').trim()
+      const record = (current.records ?? []).find(item => item.id === recordId)
+      const outcome = pendingPins.propose({
+        recordId,
+        reason: payload.reason,
+        proposedBy: payload.proposedBy,
+        recordExists: record !== undefined,
+        isPinned: record?.pinned === true,
+      })
+      return { ok: true, ...outcome }
+    }, { prepareArchive: false }) },
+    /**
+     * 裁决一条提案；批准时**才**真正 pin。账本与卡之间不共享事务，
+     * 所以顺序是「先 pin 卡、再落账本」——pin 失败则提案仍是 pending，可以重试。
+     * @param payload - `{ id, decision, decidedBy }`。
+     */
+    decidePin(payload = {}) { return serial(async () => {
+      const decided = pendingPins.decide({
+        id: payload.id,
+        decision: payload.decision,
+        decidedBy: payload.decidedBy,
+      })
+      if (decided.proposal.status !== 'approved') {
+        return { ok: true, proposal: decided.proposal, pinned: false }
+      }
+      const { card: current } = await prepareActMem()
+      const record = (current.records ?? []).find(item => item.id === decided.recordId)
+      if (record === undefined) {
+        throw new PendingPinError('PIN_RECORD_NOT_FOUND', `记忆 ${decided.recordId} 不存在或已遗忘，提案无法生效`)
+      }
+      await runManualAction('pin', { id: decided.recordId, pinned: true })
+      return { ok: true, proposal: decided.proposal, pinned: true }
+    }, { prepareArchive: false }) },
     actmemStatus() { return serial(async () => {
       const exists = existsSync(paths.json)
       const loaded = exists ? loadMemoryCard(paths) : null
@@ -1295,6 +1369,9 @@ export function createMemoryService({ stateDir, biliMemory = null, qqFeedFile = 
     add: payload => api.action('add', payload),
     update: payload => api.action('update', payload),
     pin: payload => api.action('pin', payload),
+    proposePin: payload => api.proposePin(payload),
+    pendingPins: () => api.pendingPins(),
+    decidePin: payload => api.decidePin(payload),
     forget: payload => api.action('forget', payload),
     merge: payload => api.action('merge-memories', payload),
     snapshot: () => api.snapshot(),

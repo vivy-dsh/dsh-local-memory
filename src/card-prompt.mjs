@@ -36,6 +36,8 @@ const DEFAULTS = Object.freeze({
   enabled: false,
   platform: 'qq',
   excludeSubagents: true,
+  // 非 QQ 会话（拿不到 `group:`/`private:` key）也注入本机通用记录。
+  genericFallback: true,
 })
 
 const PLATFORMS = new Set(['qq', 'bili'])
@@ -43,7 +45,7 @@ const PLATFORMS = new Set(['qq', 'bili'])
 /**
  * 归一化 `config.json` 的 `cardInjection` 段。未知键忽略，缺省即关闭。
  * @param raw - 原始配置片段。
- * @returns `{ enabled, platform, excludeSubagents }`。
+ * @returns `{ enabled, platform, excludeSubagents, genericFallback }`。
  */
 export function normalizeCardInjectionConfig(raw = {}) {
   const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
@@ -51,6 +53,7 @@ export function normalizeCardInjectionConfig(raw = {}) {
     enabled: source.enabled === true,
     platform: PLATFORMS.has(source.platform) ? source.platform : DEFAULTS.platform,
     excludeSubagents: source.excludeSubagents !== false,
+    genericFallback: source.genericFallback !== false,
   }
 }
 
@@ -97,7 +100,11 @@ export function createCardPromptProvider({ read, config, resolveConversationKey 
       let conversationKey = ''
       if (current.platform === 'qq') {
         try { conversationKey = String(resolveConversationKey(agent) ?? '').trim() } catch { conversationKey = '' }
-        if (!isQqConversationKey(conversationKey)) return ''
+        // 没有 QQ 会话 key 不等于「这张卡不该给这个会话看」：它真正的含义是
+        // 「这不是一个 QQ 会话」。`local` 记录（归队简报就在这里）不绑定任何会话，
+        // 任何本机会话都应当读得到，否则简报写进去也没有读者。
+        // 有 key 的 QQ 记录仍然严格按会话隔离，见 card-engine 的 visibleFor。
+        if (!isQqConversationKey(conversationKey) && current.genericFallback !== true) return ''
       }
       let key = null
       if (fingerprint !== null) {
