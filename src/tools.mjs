@@ -33,6 +33,20 @@ function parameters(properties, required = []) {
   return { type: 'object', properties, required, additionalProperties: false }
 }
 
+/**
+ * 写卡必须盖当前会话的锚点（主人 2026-11-30 定的不变式：所有 ActMem 记录都能
+ * 索引回原会话）。DSH 的 `execute(args, exec)` 第二个参数带着 `exec.agent`，
+ * `agent.id` 就是 `session-<uuid>`，与 `card-engine.sessionAnchor()` 的规整规则
+ * 对得上（→ `session:<id>`）。
+ *
+ * 只声明 `execute(args)` 会让每条模型写入的卡都退化成 `manual:<hash>` —— 那只是
+ * 内容哈希，「来自哪次对话」这条信息根本没记下来，事后补不回来。
+ */
+function sessionIdOf(exec) {
+  const id = exec?.agent?.id
+  return typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id) ? id : undefined
+}
+
 // DSH 调用 output.render(exec.arguments, value)：**参数在前、值在后**。
 // 只声明一个形参时它绑定到调用参数，工具会静默渲染成空字符串（isError 仍是 false）。
 // 同仓库的归档端工具包里有同一段注释与正确的写法可对照。
@@ -156,10 +170,11 @@ export function createCardTools(service) {
         tags: { type: 'array', items: { type: 'string' }, description: 'Optional tags (max 8).' },
       }, ['text']),
       output: { schema: outputSchema, render },
-      async execute(args) {
+      async execute(args, exec) {
         try {
           const text = requireString(args, 'text', { max: 600 })
           const title = optionalString(args, 'title', { max: 80 })
+          const sessionId = sessionIdOf(exec)
           const importance = optionalNumber(args, 'importance', { min: 1, max: 100 })
           const tags = Array.isArray(args?.tags)
             ? args.tags.slice(0, 8).map(tag => String(tag).trim()).filter(Boolean)
@@ -170,8 +185,9 @@ export function createCardTools(service) {
             ...(title ? { title } : {}),
             ...(importance === undefined ? {} : { importance: Math.round(importance) }),
             ...(tags.length === 0 ? {} : { tags }),
+            ...(sessionId === undefined ? {} : { sessionId }),
           })
-          return result(`已记下：${title || text.slice(0, 40)}`, outcome)
+          return result(`已记下：${title || text.slice(0, 40)}`, { ...outcome, sessionId: sessionId ?? null })
         } catch (error) {
           throw wrapError(error)
         }
