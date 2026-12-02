@@ -424,7 +424,8 @@ window.__ModuleLoader__.load({
         restoreNeedsRefresh || error ? h('span', { key: 'attention', className: 'mp-dot bad' }, restoreNeedsRefresh ? '待恢复输出' : '需要处理') : null,
       ]
       const overview = () => {
-        const recent = (snapshot?.records || []).slice(0, 5)
+        // 用服务端的 `recent`（按时间倒序）；`records` 是按置顶/重要度排的，不能拿来当「最近」。
+        const recent = snapshot?.recent?.length ? snapshot.recent : (snapshot?.records || []).slice(0, 5)
         return [
           card('记忆状态', [
             snapshot ? h('div', { className: 'mp-stats' },

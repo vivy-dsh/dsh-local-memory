@@ -970,7 +970,13 @@ export function createMemoryService({ stateDir, biliMemory = null, qqFeedFile = 
         }
         return (Number(b.importance) || 0) - (Number(a.importance) || 0) || (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0)
       })
-      return { ok: true, records, firstMet, status, config: cfg, sync: syncConfig(), ownerAlert: ownerAlertConfig(), biliSource: biliMemory?.roleFreeStatus?.() ?? null, archiveOut: api.archiveOutStatus() }
+      // 「最近记忆」只按时间：`records` 那份排序是给「记忆列表」用的（置顶/重要度优先），
+      // 前端如果直接 slice(0,5) 拿到的是**重要度最高的 5 条**，却挂在「最近」标题下。
+      // 实测坑：2026-12-02 面板第 5 条停在 09:31 的记录，看上去像「改完之后一条都没进卡」。
+      const recent = [...current.records]
+        .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))
+        .slice(0, 5)
+      return { ok: true, records, recent, firstMet, status, config: cfg, sync: syncConfig(), ownerAlert: ownerAlertConfig(), biliSource: biliMemory?.roleFreeStatus?.() ?? null, archiveOut: api.archiveOutStatus() }
     }) },
     maintenance(now = Date.now()) { return serial(async () => {
       if (existsSync(settingsPending) || existsSync(restorePending)) await processPending()
