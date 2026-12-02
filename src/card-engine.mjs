@@ -2130,6 +2130,23 @@ export function filterMemoryRecords(card, { platform = 'qq', config = {}, conver
   });
 }
 
+/**
+ * 一条记录是不是「归队简报」（recap 摘要）。
+ *
+ * 摘要与 facts 由同一个插件写卡，只能靠 tags 区分：摘要只带 `recap`，
+ * facts 带 `fact`。已退役（`retiredAt`）或已经模糊 / 只剩印象的摘要**不进简报区**——
+ * 它们该继续走既有的淡出、退役与归档，而不是被拉回前排。
+ *
+ * 为什么单独成节：一条摘要 200+ 字，混在 `recent` 的名额里会把 facts 挤掉；
+ * 而它服务的读者是「下一次接不上时的自己」，和 facts 抢位子是双输。
+ */
+function isRecapBrief(record) {
+  const tags = record?.tags ?? [];
+  if (!tags.includes('recap') || tags.includes('fact')) return false;
+  if (record.retiredAt) return false;
+  return record.clarity !== 'fuzzy' && record.clarity !== 'trace' && record.clarity !== 'forgotten';
+}
+
 function sectionize(card, { platform = 'all', now = Date.now(), config = {}, conversationKey = '', runtimeSharing = {} } = {}) {
   const cfg = normalizeMemoryCardConfig(config);
   const sharing = { ...cfg.sharing, ...(runtimeSharing && typeof runtimeSharing === 'object' ? runtimeSharing : {}) };
@@ -2142,6 +2159,7 @@ function sectionize(card, { platform = 'all', now = Date.now(), config = {}, con
   const initial = [];
   const owner = [];
   const recent = [];
+  const briefs = [];
   const biliModule = [];
   const qqModule = [];
   const petModule = [];
@@ -2163,6 +2181,9 @@ function sectionize(card, { platform = 'all', now = Date.now(), config = {}, con
   for (const record of visible.filter((item) => !item.pinned && item.platform !== 'pet' && item.tags.includes('owner') && item.isInitial)) push(initial, record);
   for (const record of visible.filter((item) => !item.pinned && item.platform !== 'pet' && item.tags.includes('owner') && !item.isInitial)) push(owner, record);
   for (const record of visible.filter((item) => !item.pinned && item.platform !== 'pet' && !item.tags.includes('owner') && !item.isInitial)) {
+    // 归队简报先分流，并且**不受 `recentDays` 限制**：它不是「最近的琐事」，
+    // 是「最近几次做到哪」；只要还没模糊，就该在简报区里被读到。
+    if (isRecapBrief(record)) { push(briefs, record); continue }
     const age = (now - timeOf(record.createdAt, now)) / DAY_MS;
     if (age <= cfg.recentDays) push(recent, record);
   }
@@ -2192,6 +2213,7 @@ function sectionize(card, { platform = 'all', now = Date.now(), config = {}, con
     initial: initial.sort((a, b) => timeOf(a.createdAt, 0) - timeOf(b.createdAt, 0)),
     owner: owner.sort(byImportance),
     recent: recent.sort(byRecent),
+    briefs: briefs.sort(byRecent),
     biliModule: biliModule.sort(byImportance),
     qqModule: qqModule.sort(byImportance),
     petModule: petModule.sort(byImportance),
@@ -2215,16 +2237,19 @@ export function renderMemoryCard(card, options = {}) {
   const sharing = { ...cfg.sharing, ...(runtimeSharing && typeof runtimeSharing === 'object' ? runtimeSharing : {}) };
   const sections = sectionize(card, { platform, full, now, config: cfg, conversationKey, runtimeSharing });
   const limits = full
-    ? { firstMet: 9999, anchors: 9999, initial: 9999, owner: 9999, recent: 9999, bili: 9999, qq: 9999, pet: 9999, fuzzy: 9999 }
+    ? { firstMet: 9999, anchors: 9999, initial: 9999, owner: 9999, recent: 9999, briefs: 9999, bili: 9999, qq: 9999, pet: 9999, fuzzy: 9999 }
     : (platform === 'bili'
-      ? { firstMet: 0, anchors: 4, initial: 0, owner: 0, recent: 6, bili: 8, qq: 0, pet: 0, fuzzy: 3 }
-      : { firstMet: 1, anchors: 5, initial: 6, owner: 8, recent: 8, bili: 4, qq: 8, pet: 4, fuzzy: 4 });
+      ? { firstMet: 0, anchors: 4, initial: 0, owner: 0, recent: 6, briefs: 1, bili: 8, qq: 0, pet: 0, fuzzy: 3 }
+      : { firstMet: 1, anchors: 5, initial: 6, owner: 8, recent: 10, briefs: 3, bili: 4, qq: 8, pet: 4, fuzzy: 4 });
   const calls = [
     { key: 'firstMet', title: '## 初次相遇（和主人）', priority: 120, lines: sections.firstMet.slice(0, limits.firstMet).map((record) => recordLine(record, { platform, full })) },
     { key: 'anchors', title: '## 永远不会忘的', priority: 100, lines: sections.anchors.slice(0, limits.anchors).map((record) => recordLine(record, { platform, full })) },
     { key: 'initial', title: '## 最初的日子（和主人）', priority: 45, lines: sections.initial.slice(0, limits.initial).map((record) => recordLine(record, { platform, full })) },
     { key: 'owner', title: '## 和主人（管理员）的记忆', priority: 40, lines: sections.owner.slice(0, limits.owner).map((record) => recordLine(record, { platform, full })) },
     { key: 'recent', title: '## 最近记得的', priority: 30, lines: sections.recent.slice(0, limits.recent).map((record) => recordLine(record, { platform, full })) },
+    // priority 32 > recent 的 30：预算不够时先掉 facts 行（一条 ≈32 字），
+    // 再掉摘要行（一条 ≈200 字）——保住叙事那一段，代价更小。
+    { key: 'briefs', title: '## 最近的归队简报', priority: 32, lines: sections.briefs.slice(0, limits.briefs).map((record) => recordLine(record, { platform, full })) },
     { key: 'pet', title: '## 桌宠（私下相处）', priority: 36, lines: (sections.petModule ?? []).slice(0, limits.pet).map((record) => recordLine(record, { platform, full })) },
     { key: 'bili', title: '## B站（冲浪）', priority: 22, lines: sections.biliModule.slice(0, limits.bili).map((record) => recordLine(record, { platform, full })) },
     { key: 'qq', title: '## QQ 与群里的记忆', priority: 20, lines: sections.qqModule.slice(0, limits.qq).map((record) => recordLine(record, { platform, full })) },
