@@ -77,26 +77,40 @@ export function cardInjectionAllowed(agent, config) {
 
 const digest = text => createHash('sha256').update(text).digest('hex')
 
+/** 冻结文本的会话上限；现场几十个会话，留足余量。 */
+const FROZEN_LIMIT = 500
+
 /**
  * 造一个 context 文本 provider：同步、按需、失败不炸装配。
+ *
+ * **每个会话只冻结一次**：runtime context 的内容一变，DSH 就会追加一条新的
+ * `runtime-context` 用户消息并声明「替换之前的版本」。卡每轮都在变，若每轮刷新，
+ * 一百轮就往会话历史里堆一百份快照（每份约 600 token），既费钱又吃掉上下文窗口。
+ * 卡的作用是「会话开始时接上最近发生的事」，一次足够；会话内的延续由对话本身承担。
  *
  * @param options.read - 同步取卡文本：`(platform, conversationKey, agent) => string`。
  * @param options.resolveConversationKey - 把当前 DSH agent 映射为 SurfCore QQ conversation key。
  * @param options.config - 同步取当前配置：`() => normalized`。
  * @param options.fingerprint - 可选的廉价指纹（如源文件 size:mtime）；命中即跳过 read。
  * @param options.warn - 读取失败时的告警出口。
- * @returns `{ text(agent) }`。
+ * @returns `{ text(agent), forget(sessionId) }`。
  */
 export function createCardPromptProvider({ read, config, resolveConversationKey = () => '', fingerprint = null, warn = () => {} }) {
   let cached = { key: null, hash: null, text: '' }
+  const frozen = new Map()
   return {
     text(agent) {
       const current = config()
       if (!current.enabled) {
         cached = { key: null, hash: null, text: '' }
+        frozen.clear()
         return ''
       }
       if (!cardInjectionAllowed(agent, current)) return ''
+      // 空文本不冻结：开会话时还没有卡，下一轮要能补上。
+      let sessionId = ''
+      try { sessionId = String(agent?.session?.id ?? '').trim() } catch { sessionId = '' }
+      if (sessionId.length > 0 && frozen.has(sessionId)) return frozen.get(sessionId)
       let conversationKey = ''
       if (current.platform === 'qq') {
         try { conversationKey = String(resolveConversationKey(agent) ?? '').trim() } catch { conversationKey = '' }
@@ -124,7 +138,15 @@ export function createCardPromptProvider({ read, config, resolveConversationKey 
       // 内容没变就复用上一份字符串：卡被无条件重写时提示词不跟着抖。
       const stable = hash === cached.hash ? cached.text : text
       cached = { key, hash, text: stable }
+      if (sessionId.length > 0 && stable.length > 0) {
+        if (frozen.size >= FROZEN_LIMIT) frozen.delete(frozen.keys().next().value)
+        frozen.set(sessionId, stable)
+      }
       return stable
+    },
+    /** 丢掉一个会话的冻结文本（测试与调试用）。 */
+    forget(sessionId) {
+      frozen.delete(String(sessionId ?? '').trim())
     },
   }
 }
@@ -146,7 +168,9 @@ export function registerCardPrompt(ctx, service, { warn = message => console.war
     return undefined
   }
   const provider = createCardPromptProvider({
-    read: (platform, conversationKey) => service.cardPromptText(platform, conversationKey),
+    // `compact`：DSH 会话只给「最近 5 张摘要卡 + 永远不会忘的」；QQ / B站 的旧桥接各自
+    // 走 `platformCardText` 的完整渲染，那里的模块（B站、桌宠）是它们自己的上下文。
+    read: (platform, conversationKey) => service.cardPromptText(platform, conversationKey, { compact: true }),
     resolveConversationKey: agent => service.cardPromptConversationKey(agent?.id),
     fingerprint: (platform, conversationKey) => service.cardPromptFingerprint(platform, conversationKey),
     config: () => normalizeCardInjectionConfig(service.cardInjectionConfig()),

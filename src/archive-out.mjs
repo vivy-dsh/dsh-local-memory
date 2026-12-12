@@ -126,7 +126,9 @@ function buildIntent(record, subjectId, at) {
   let provenance
   try { provenance = normalizeProvenance(record.provenance) } catch { throw fail('ACTMEM_ARCHIVE_INTENT_INVALID', `归档记录 ${id} 缺少有效 provenance`) }
   const meta = {
-    project: sectionOf(record),
+    // 房间优先：每轮摘要卡会带 `room`，它就是宫殿的 `project`。没有房间的旧记录仍按板块
+    // （qq / bili / owner / pet / other）落，旧数据的行为不变。
+    project: String(record.room ?? '').trim() || sectionOf(record),
     topic: String(record.kind || 'general'),
     timestamp: String(record.createdAt || record.archivedAt || iso(at)),
     session_id: String(record.conversationKey || ''),

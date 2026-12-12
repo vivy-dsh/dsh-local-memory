@@ -25,7 +25,7 @@ import { createPendingPinStore, PendingPinError } from './pending-pins.mjs'
 import { isSubjectId } from '../../_shared/contracts.mjs'
 import { resolveSubject } from '../../_shared/subject.mjs'
 import {
-  addManualMemory, archiveDecayedToFull, archiveRetiredToFull, clearFirstMeeting, compactMemoryCard, createEmptyCard,
+  addManualMemory, archiveDecayedToFull, archiveRetiredToFull, buildCardEntryRecord, clearFirstMeeting, compactMemoryCard, createEmptyCard,
   designateFirstMeeting, ensureFullArchiveStatsAsync, fullMemoryCardStatus, ingestBiliEntries, ingestInboxLines, loadMemoryCard, maintainMemoryCard, memoryCardStatus, mergeMemories,
   filterMemoryRecords, isQqConversationKey, markOwnerNotified, needsDailyDecay, normalizeCard, normalizeMemoryCardConfig, readArchiveRecordPage, recallFullMemoryAsync, redactForMemory, refreshInitialState, renderMemoryCard, resolveMemoryCardPaths, saveFullMemoryCard, saveMemoryCardOutputs, shouldNotifyOwner,
 } from './card-engine.mjs'
@@ -262,7 +262,7 @@ export function createMemoryService({ stateDir, biliMemory = null, qqFeedFile = 
       catch (error) { return error?.code === 'ENOENT' ? 'missing' : `error:${error?.code ?? 'unknown'}` }
     })])
   }
-  function platformCardText(platform, conversationKey = '') {
+  function platformCardText(platform, conversationKey = '', { compact = false } = {}) {
     if (config().enabled === false) return ''
     if (!existsSync(paths.json)) return ''
     // 没拿到 QQ 会话 key 不代表「没东西给这个会话看」：`local` 记录（归队简报）
@@ -275,7 +275,7 @@ export function createMemoryService({ stateDir, biliMemory = null, qqFeedFile = 
       if (platform === 'qq' || platform === 'all') {
         const current = card(), cfg = config()
         return renderMemoryCard(current, {
-          config: cfg, platform, conversationKey,
+          config: cfg, platform, conversationKey, compact,
           runtimeSharing: platform === 'qq' ? qqRuntimeSharing() : {},
           maxChars: platform === 'bili' ? cfg.injectMaxChars.bili : cfg.injectMaxChars.qq,
         }).trim()
@@ -288,7 +288,7 @@ export function createMemoryService({ stateDir, biliMemory = null, qqFeedFile = 
     let index = 0
     const view = { ...current, records: current.records.map(record => record.scope === 'bili' || record.platform === 'bili' ? sanitized[index++] : record) }
     return renderMemoryCard(view, {
-      config: cfg, platform, conversationKey,
+      config: cfg, platform, conversationKey, compact,
       runtimeSharing: platform === 'qq' ? qqRuntimeSharing() : {},
       maxChars: cfg.injectMaxChars[platform === 'bili' ? 'bili' : 'qq'],
     }).trim()
@@ -563,7 +563,25 @@ export function createMemoryService({ stateDir, biliMemory = null, qqFeedFile = 
   function applyManualAction(current, action, payload, cfg, now, evicted = null, retired = null) {
     let outcome = { ok: true }
     if (action === 'add') {
-      const result = addManualMemory(current, { ...payload, text: redactForMemory(payload.text, { scope: payload.scope === 'bili' || payload.scope === 'shared' ? 'bili' : 'qq' }) }, cfg, now, evicted)
+      // 摘要卡写入不脱敏（主人 2026-12-11 拍板：允许存储密钥/证件/原话，用户提 issue 再改）。
+      // `raw` 只由记忆卡写入路径设置，其它 add 调用方仍走原来的脱敏。
+      const text = payload.raw === true
+        ? String(payload.text ?? '')
+        : redactForMemory(payload.text, { scope: payload.scope === 'bili' || payload.scope === 'shared' ? 'bili' : 'qq' })
+      // 宫殿条目先落归档账本、后加卡：卡写失败时最坏是多一条条目，绝不会出现「卡指向不存在的 id」。
+      if (payload.entry && retired) {
+        const entry = buildCardEntryRecord({
+          entryId: payload.entry.id || payload.entryId,
+          text: payload.entry.text,
+          topic: payload.entry.topic,
+          room: payload.room,
+          turn: payload.entry.turn,
+          at: now,
+          sessionId: payload.sessionId,
+        }, now)
+        if (entry) retired.push({ record: entry, reason: 'card' })
+      }
+      const result = addManualMemory(current, { ...payload, text }, cfg, now, evicted);
       if (!result.added) throw new Error('Memory is empty or duplicated')
     } else if (action === 'pin') {
       const item = current.records.find(record => record.id === String(payload.id ?? ''))
@@ -632,9 +650,30 @@ export function createMemoryService({ stateDir, biliMemory = null, qqFeedFile = 
       const sessionId = typeof payload.sessionId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(payload.sessionId)
         ? payload.sessionId
         : undefined
-      return { scope, text: redactForMemory(payload.text, { scope: scope === 'qq' ? 'qq' : 'bili' }), title: redactForMemory(payload.title ?? '', { scope, maxChars: 100 }), importance: Number.isFinite(Number(payload.importance)) ? Number(payload.importance) : undefined,
+      // 每轮摘要卡：`raw` 关掉脱敏；`room`/`entryId`/`sourceId` 是卡与宫殿条目之间的指针。
+      const raw = payload.raw === true
+      const room = typeof payload.room === 'string' ? payload.room.trim().slice(0, 8) : ''
+      const entryId = typeof payload.entryId === 'string' && /^[A-Za-z0-9]{4,12}$/.test(payload.entryId) ? payload.entryId : ''
+      const sourceId = typeof payload.sourceId === 'string' && /^[A-Za-z0-9:._-]{1,120}$/.test(payload.sourceId) ? payload.sourceId : ''
+      const entry = payload.entry === null || typeof payload.entry !== 'object' || Array.isArray(payload.entry)
+        ? undefined
+        : {
+          id: typeof payload.entry.id === 'string' && /^[A-Za-z0-9]{4,12}$/.test(payload.entry.id) ? payload.entry.id : '',
+          text: typeof payload.entry.text === 'string' ? payload.entry.text.slice(0, 4000) : '',
+          topic: typeof payload.entry.topic === 'string' ? payload.entry.topic.trim().slice(0, 24) : '',
+          turn: Number.isInteger(payload.entry.turn) ? payload.entry.turn : undefined,
+        }
+      const cleanText = raw ? String(payload.text ?? '') : redactForMemory(payload.text, { scope: scope === 'qq' ? 'qq' : 'bili' })
+      const cleanTitle = raw ? String(payload.title ?? '') : redactForMemory(payload.title ?? '', { scope, maxChars: 100 })
+      return { scope, text: cleanText, title: cleanTitle, importance: Number.isFinite(Number(payload.importance)) ? Number(payload.importance) : undefined,
         ...(sessionId === undefined ? {} : { sessionId }),
-        tags: Array.isArray(payload.tags) ? payload.tags.map(tag => redactForMemory(String(tag), { scope, maxChars: 100 })) : [] }
+        ...(raw ? { raw: true } : {}),
+        ...(room ? { room } : {}),
+        ...(entryId ? { entryId } : {}),
+        ...(sourceId ? { sourceId } : {}),
+        ...(payload.sensitive === undefined ? {} : { sensitive: payload.sensitive === true }),
+        ...(entry === undefined || !entry.id || !entry.text ? {} : { entry }),
+        tags: Array.isArray(payload.tags) ? payload.tags.map(tag => raw ? String(tag).slice(0, 100) : redactForMemory(String(tag), { scope, maxChars: 100 })) : [] }
     }
     if (action === 'merge-memories' || action === 'set-first-meet') {
       const ids = Array.isArray(payload.ids) ? [...new Set(payload.ids.map(String).filter(Boolean))] : []
@@ -970,8 +1009,8 @@ export function createMemoryService({ stateDir, biliMemory = null, qqFeedFile = 
         }
         return (Number(b.importance) || 0) - (Number(a.importance) || 0) || (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0)
       })
-      // 「最近记忆」只按时间：`records` 那份排序是给「记忆列表」用的（置顶/重要度优先），
-      // 前端如果直接 slice(0,5) 拿到的是**重要度最高的 5 条**，却挂在「最近」标题下。
+      // 「最近记忆」只按时间：`records` 那份排序是服务端契约（初次互动/置顶/重要度优先，
+      // 给旧 API 调用方保留），面板的「记忆列表」自己按 createdAt 排序，不依赖这份顺序。
       // 实测坑：2026-12-02 面板第 5 条停在 09:31 的记录，看上去像「改完之后一条都没进卡」。
       const recent = [...current.records]
         .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))
@@ -1298,7 +1337,7 @@ export function createMemoryService({ stateDir, biliMemory = null, qqFeedFile = 
     // 常驻卡注入（card-prompt.mjs）：同步取配置、卡文本与廉价指纹。
     cardInjectionConfig() { return injectionConfig() },
     cardPromptConversationKey,
-    cardPromptText(platform = 'qq', conversationKey = '') { return platformCardText(platform, conversationKey) },
+    cardPromptText(platform = 'qq', conversationKey = '', options = {}) { return platformCardText(platform, conversationKey, options) },
     cardPromptFingerprint(platform = 'qq', conversationKey = '') { return platformCardFingerprint(platform, conversationKey) },
     /** 待办常驻提案 + 卡上当前常驻，放在一起才能判断还有没有空位。 */
     pendingPins() { return serial(async () => {

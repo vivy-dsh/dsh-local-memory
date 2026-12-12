@@ -63,6 +63,12 @@ export const DEFAULT_MEMORY_CARD_CONFIG = Object.freeze({
   warnChars: 60000,
   /** 注入提示词的预算：角色卡之外再加这么多字。 */
   injectMaxChars: Object.freeze({ qq: 2200, bili: 2000 }),
+  /** 每轮摘要卡进上下文的张数；0 = 不注入卡。 */
+  cardWindow: 5,
+  /** 摘要卡在活跃卡里保留的天数；超出即丢弃（宫殿条目与原始问答已存全文）。 */
+  cardKeepDays: 30,
+  /** 摘要卡在活跃卡里保留的最大张数。 */
+  cardKeepMax: 300,
   /** 最近 N 天的事至少保持「清楚」。 */
   recentDays: 7,
   /** 新记忆前 N 天不降档。 */
@@ -199,6 +205,9 @@ export function normalizeMemoryCardConfig(input = {}) {
       qq: clampInt(inject.qq, DEFAULT_MEMORY_CARD_CONFIG.injectMaxChars.qq, 400, 8000),
       bili: clampInt(inject.bili, DEFAULT_MEMORY_CARD_CONFIG.injectMaxChars.bili, 400, 8000),
     },
+    cardWindow: clampInt(raw.cardWindow, DEFAULT_MEMORY_CARD_CONFIG.cardWindow, 0, 20),
+    cardKeepDays: clampInt(raw.cardKeepDays, DEFAULT_MEMORY_CARD_CONFIG.cardKeepDays, 1, 365),
+    cardKeepMax: clampInt(raw.cardKeepMax, DEFAULT_MEMORY_CARD_CONFIG.cardKeepMax, 10, 5000),
     recentDays: clampInt(raw.recentDays, DEFAULT_MEMORY_CARD_CONFIG.recentDays, 1, 60),
     fuzzyAfterDays: clampInt(raw.fuzzyAfterDays, DEFAULT_MEMORY_CARD_CONFIG.fuzzyAfterDays, 0, 60),
     forgetAfterDays: clampInt(raw.forgetAfterDays, DEFAULT_MEMORY_CARD_CONFIG.forgetAfterDays, 7, 365),
@@ -414,6 +423,8 @@ function normalizeRecord(item) {
     source: String(raw.source ?? 'system'),
     sourceId: String(raw.sourceId ?? ''),
     subjectId: String(raw.subjectId ?? ''),
+    room: String(raw.room ?? '').trim().slice(0, 8),
+    entryId: String(raw.entryId ?? '').trim().slice(0, 12),
     revision: clampInt(raw.revision, 1, 1, 1_000_000),
     provenance: readProvenance(raw.provenance),
     relations: readRelations(raw.relations),
@@ -1507,8 +1518,11 @@ export function scoreMemory(input = {}, config = {}) {
 
 function makeRecord(input, config, now) {
   const cfg = normalizeMemoryCardConfig(config);
-  const cleanText = redactForMemory(input.text, { scope: input.scope ?? 'qq', maxChars: 600 });
-  const cleanTitle = redactForMemory(input.title ?? '', { scope: input.scope ?? 'qq', maxChars: 100 });
+  // 每轮摘要卡由模型生成、且主人拍板不做脱敏（2026-12-11）：卡上的一条往往是他自己的
+  // 原话或一条命令原文，脱敏会改掉溯源要用的字面。`raw` 只由记忆卡写入路径设置。
+  const raw = input.raw === true;
+  const cleanText = raw ? String(input.text ?? '').slice(0, 4000) : redactForMemory(input.text, { scope: input.scope ?? 'qq', maxChars: 600 });
+  const cleanTitle = raw ? String(input.title ?? '').slice(0, 200) : redactForMemory(input.title ?? '', { scope: input.scope ?? 'qq', maxChars: 100 });
   if (!cleanText && !cleanTitle) return null;
   const scored = scoreMemory({ ...input, text: cleanText }, cfg);
   const createdAt = timeOf(input.createdAt, now);
@@ -1518,6 +1532,9 @@ function makeRecord(input, config, now) {
     source: String(input.source ?? 'system'),
     sourceId: String(input.sourceId ?? ''),
     subjectId: String(input.subjectId ?? ''),
+    // 摘要卡的房间与宫殿条目 id：卡上显示 `[房间 · 时间] #id`，靠 id 直接取回宫殿全文。
+    room: String(input.room ?? '').trim().slice(0, 8),
+    entryId: String(input.entryId ?? '').trim().slice(0, 12),
     revision: 1,
     provenance: readProvenance(input.provenance) ?? {
       source: String(input.source ?? 'system'),
@@ -1546,7 +1563,9 @@ function makeRecord(input, config, now) {
     groupId: String(input.groupId ?? ''),
     private: input.private === true || input.isPrivate === true,
     manual: input.manual === true,
-    sensitive: input.sensitive === true || SENSITIVE_TOPIC_RE.test(`${cleanTitle} ${cleanText}`),
+    sensitive: input.sensitive === undefined
+      ? SENSITIVE_TOPIC_RE.test(`${cleanTitle} ${cleanText}`)
+      : input.sensitive === true,
     // 全量卡归档标记：有值 = 已追加进 memory-card-full.jsonl，维护器不再重复归档。
     fullArchivedAt: String(input.fullArchivedAt ?? ''),
     botReply: String(input.botReply ?? '').slice(0, 600),
@@ -1902,6 +1921,8 @@ export function applyDailyDecay(card, config = {}, now = Date.now(), { force = f
     let passChanged = false;
     const keep = [];
     for (const record of card.records) {
+      // 摘要卡不衰减：它不是要淡忘的经历，而是带编号的日志；生命周期由 trimCardWindow 管。
+      if (isCard(record)) { keep.push(record); continue }
       const current = CLARITY_ORDER.includes(record.clarity) ? record.clarity : 'clear';
       const currentIndex = CLARITY_ORDER.indexOf(current);
       const target = targetClarity(record, cfg, now);
@@ -1935,6 +1956,29 @@ export function applyDailyDecay(card, config = {}, now = Date.now(), { force = f
     card.updatedAt = iso(now);
   }
   return changed;
+}
+
+/**
+ * 摘要卡的滚动窗口：只保留最近 `cardKeepDays` 天、至多 `cardKeepMax` 张。
+ *
+ * 丢弃是安全的：一张卡对应的宫殿条目（六栏全文）与原始问答都还在，卡只是索引。
+ * 卡不参与衰减，所以这里是它唯一的生命周期。
+ *
+ * @returns 丢掉的张数。
+ */
+export function trimCardWindow(card, config = {}, now = Date.now()) {
+  const cfg = normalizeMemoryCardConfig(config)
+  const cutoff = now - cfg.cardKeepDays * DAY_MS
+  const cards = card.records
+    .filter(record => isCard(record))
+    .sort((a, b) => timeOf(b.createdAt, 0) - timeOf(a.createdAt, 0))
+  const keep = new Set(cards
+    .slice(0, cfg.cardKeepMax)
+    .filter(record => timeOf(record.createdAt, now) >= cutoff)
+    .map(record => record.id))
+  const before = card.records.length
+  card.records = card.records.filter(record => !isCard(record) || keep.has(record.id))
+  return before - card.records.length
 }
 
 /** 两次维护之间隔了几天（用于「DSH 关了一周」的补跑；最多 30 天）。 */
@@ -1979,6 +2023,9 @@ export function compactMemoryCard(card, config = {}, { targetRatio = 0.85, now =
     if (chars <= targetChars) break;
     const candidates = card.records.filter((record) => !record.pinned
       && !record.isInitial
+      // 摘要卡不参与压缩：它自己的滚动窗口（trimCardWindow）才是它的出路，
+      // 压缩器按「不重要 → 老」挑，会先砍掉正在用的最近记录。
+      && !isCard(record)
       && !(record.tags.includes('owner') && record.importance >= cfg.minOwnerImportance));
     if (!candidates.length) break;
     candidates.sort((a, b) => {
@@ -2130,21 +2177,33 @@ export function filterMemoryRecords(card, { platform = 'qq', config = {}, conver
   });
 }
 
+
 /**
- * 一条记录是不是「归队简报」（recap 摘要）。
+ * 一条记录是不是「每轮摘要卡」。
  *
- * 摘要与 facts 由同一个插件写卡，只能靠 tags 区分：摘要只带 `recap`，
- * facts 带 `fact`。已退役（`retiredAt`）或已经模糊 / 只剩印象的摘要**不进简报区**——
- * 它们该继续走既有的淡出、退役与归档，而不是被拉回前排。
- *
- * 为什么单独成节：一条摘要 200+ 字，混在 `recent` 的名额里会把 facts 挤掉；
- * 而它服务的读者是「下一次接不上时的自己」，和 facts 抢位子是双输。
+ * 卡是 `[房间 · 时间] #条目编号 摘要`：摘要进上下文，全文在 MemPalace 条目里。
+ * 它不参与衰减（不是人类式淡忘的对象，而是一条带编号的日志），超出窗口由
+ * {@link trimCardWindow} 按天数 / 张数丢弃。
  */
-function isRecapBrief(record) {
+function isCard(record) {
   const tags = record?.tags ?? [];
-  if (!tags.includes('recap') || tags.includes('fact')) return false;
-  if (record.retiredAt) return false;
-  return record.clarity !== 'fuzzy' && record.clarity !== 'trace' && record.clarity !== 'forgotten';
+  return tags.includes('card') && !record.retiredAt;
+}
+
+/** `MM-DD HH:mm`，卡头上的时间；按本地时区读，对时区不做换算。 */
+function cardStamp(value) {
+  const t = typeof value === 'number' ? value : Date.parse(String(value ?? ''));
+  if (!Number.isFinite(t)) return '??-?? ??:??';
+  const d = new Date(t);
+  const pad = n => String(n).padStart(2, '0');
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** 一张卡在提示词里的一行：`- [房间 · 时间] #编号 摘要`。 */
+function cardLine(record) {
+  const room = String(record.room ?? '').trim() || '其他'
+  const id = record.entryId ? ` #${record.entryId}` : ''
+  return `- [${room} · ${cardStamp(record.createdAt)}]${id} ${short(record.text || record.title, 160)}`
 }
 
 function sectionize(card, { platform = 'all', now = Date.now(), config = {}, conversationKey = '', runtimeSharing = {} } = {}) {
@@ -2159,7 +2218,7 @@ function sectionize(card, { platform = 'all', now = Date.now(), config = {}, con
   const initial = [];
   const owner = [];
   const recent = [];
-  const briefs = [];
+  const cards = [];
   const biliModule = [];
   const qqModule = [];
   const petModule = [];
@@ -2181,9 +2240,8 @@ function sectionize(card, { platform = 'all', now = Date.now(), config = {}, con
   for (const record of visible.filter((item) => !item.pinned && item.platform !== 'pet' && item.tags.includes('owner') && item.isInitial)) push(initial, record);
   for (const record of visible.filter((item) => !item.pinned && item.platform !== 'pet' && item.tags.includes('owner') && !item.isInitial)) push(owner, record);
   for (const record of visible.filter((item) => !item.pinned && item.platform !== 'pet' && !item.tags.includes('owner') && !item.isInitial)) {
-    // 归队简报先分流，并且**不受 `recentDays` 限制**：它不是「最近的琐事」，
-    // 是「最近几次做到哪」；只要还没模糊，就该在简报区里被读到。
-    if (isRecapBrief(record)) { push(briefs, record); continue }
+    // 摘要卡先分流：它是这一轮的记忆本身，不是「最近的琐事」，也不受 `recentDays` 限制。
+    if (isCard(record)) { push(cards, record); continue }
     const age = (now - timeOf(record.createdAt, now)) / DAY_MS;
     if (age <= cfg.recentDays) push(recent, record);
   }
@@ -2205,6 +2263,8 @@ function sectionize(card, { platform = 'all', now = Date.now(), config = {}, con
   const byImportance = (a, b) => (b.importance - a.importance)
     || (timeOf(b.lastSeenAt, 0) - timeOf(a.lastSeenAt, 0));
   const byRecent = (a, b) => timeOf(b.lastSeenAt, 0) - timeOf(a.lastSeenAt, 0);
+  // 卡是日志：新的一定在前，按创建时间排，不看 lastSeenAt（卡不会被「复习」）。
+  const byCreated = (a, b) => timeOf(b.createdAt, 0) - timeOf(a.createdAt, 0);
 
   return {
     firstMet: firstMet.sort(byRecent),
@@ -2213,7 +2273,7 @@ function sectionize(card, { platform = 'all', now = Date.now(), config = {}, con
     initial: initial.sort((a, b) => timeOf(a.createdAt, 0) - timeOf(b.createdAt, 0)),
     owner: owner.sort(byImportance),
     recent: recent.sort(byRecent),
-    briefs: briefs.sort(byRecent),
+    cards: cards.sort(byCreated),
     biliModule: biliModule.sort(byImportance),
     qqModule: qqModule.sort(byImportance),
     petModule: petModule.sort(byImportance),
@@ -2237,24 +2297,26 @@ export function renderMemoryCard(card, options = {}) {
   const sharing = { ...cfg.sharing, ...(runtimeSharing && typeof runtimeSharing === 'object' ? runtimeSharing : {}) };
   const sections = sectionize(card, { platform, full, now, config: cfg, conversationKey, runtimeSharing });
   const limits = full
-    ? { firstMet: 9999, anchors: 9999, initial: 9999, owner: 9999, recent: 9999, briefs: 9999, bili: 9999, qq: 9999, pet: 9999, fuzzy: 9999 }
+    ? { cards: 9999, firstMet: 9999, anchors: 9999, initial: 9999, owner: 9999, recent: 9999, bili: 9999, qq: 9999, pet: 9999, fuzzy: 9999 }
     : (platform === 'bili'
-      ? { firstMet: 0, anchors: 4, initial: 0, owner: 0, recent: 6, briefs: 1, bili: 8, qq: 0, pet: 0, fuzzy: 3 }
-      : { firstMet: 1, anchors: 5, initial: 6, owner: 8, recent: 10, briefs: 3, bili: 4, qq: 8, pet: 4, fuzzy: 4 });
+      ? { cards: 0, firstMet: 0, anchors: 4, initial: 0, owner: 0, recent: 6, bili: 8, qq: 0, pet: 0, fuzzy: 3 }
+      : { cards: cfg.cardWindow, firstMet: 1, anchors: 5, initial: 6, owner: 8, recent: 10, bili: 4, qq: 8, pet: 4, fuzzy: 4 });
   const calls = [
+    // 每轮摘要卡：进上下文的主内容。`[房间 · 时间] #编号 摘要`，全文在宫殿条目里。
+    { key: 'cards', title: '## 最近记得的（每轮一张卡）', priority: 34, lines: sections.cards.slice(0, limits.cards).map((record) => cardLine(record)) },
     { key: 'firstMet', title: '## 初次相遇（和主人）', priority: 120, lines: sections.firstMet.slice(0, limits.firstMet).map((record) => recordLine(record, { platform, full })) },
     { key: 'anchors', title: '## 永远不会忘的', priority: 100, lines: sections.anchors.slice(0, limits.anchors).map((record) => recordLine(record, { platform, full })) },
     { key: 'initial', title: '## 最初的日子（和主人）', priority: 45, lines: sections.initial.slice(0, limits.initial).map((record) => recordLine(record, { platform, full })) },
     { key: 'owner', title: '## 和主人（管理员）的记忆', priority: 40, lines: sections.owner.slice(0, limits.owner).map((record) => recordLine(record, { platform, full })) },
     { key: 'recent', title: '## 最近记得的', priority: 30, lines: sections.recent.slice(0, limits.recent).map((record) => recordLine(record, { platform, full })) },
-    // priority 32 > recent 的 30：预算不够时先掉 facts 行（一条 ≈32 字），
-    // 再掉摘要行（一条 ≈200 字）——保住叙事那一段，代价更小。
-    { key: 'briefs', title: '## 最近的归队简报', priority: 32, lines: sections.briefs.slice(0, limits.briefs).map((record) => recordLine(record, { platform, full })) },
     { key: 'pet', title: '## 桌宠（私下相处）', priority: 36, lines: (sections.petModule ?? []).slice(0, limits.pet).map((record) => recordLine(record, { platform, full })) },
     { key: 'bili', title: '## B站（冲浪）', priority: 22, lines: sections.biliModule.slice(0, limits.bili).map((record) => recordLine(record, { platform, full })) },
     { key: 'qq', title: '## QQ 与群里的记忆', priority: 20, lines: sections.qqModule.slice(0, limits.qq).map((record) => recordLine(record, { platform, full })) },
     { key: 'fuzzy', title: '## 正在模糊的事', priority: 10, lines: sections.fuzzy.slice(0, limits.fuzzy).map((record) => recordLine(record, { platform, full })) },
-  ].filter((section) => section.lines.length);
+  ].filter((section) => section.lines.length)
+    // 注入版（compact）只给「摘要卡 + 永远不会忘的」：其余分区是 QQ / B站 / 桌宠时代的
+    // 记录，留着会挤掉卡、把上下文撑长。full（面板、md 导出）与旧桥接（QQ / B站）仍渲染全部。
+    .filter((section) => full || options.compact !== true || section.key === 'cards' || section.key === 'anchors');
 
   const limitText = cfg.maxChars > 0
     ? `上限 ${cfg.maxChars} 字`
@@ -2269,7 +2331,9 @@ export function renderMemoryCard(card, options = {}) {
   ].join('\n');
   const headerPrompt = [
     '【记忆卡 · 你自己的记忆】',
-    '（不是别人给你的设定。最初 / 最近 / 和主人相关的记得清楚，其余会淡忘；真的记不清就说“记不清了”，不要编。）',
+    '（不是别人给你的设定。每轮结束时你自己写的一张摘要卡：`[房间 · 时间] #编号 摘要`。',
+    '要看原文就按编号取：memory_browse action:"entry" id:"<编号>"；更早的原始问答在 $DSH_HOME/actmem-recap/raw/。',
+    '记不清的就说记不清，不要编。）',
   ].join('\n');
   const footerFull = '\n\n---\n\n（这张卡由 SurfCore 自动维护：每天模糊一点不重要的事，重要的事和最早的事不会丢。）';
   const ownerPrivate = platform === 'qq' && Boolean(sharing.ownerPrivateKey) && conversationKey === String(sharing.ownerPrivateKey);
@@ -2463,6 +2527,9 @@ export function maintainMemoryCard({
     if (applyDailyDecay(card, cfg, now, { force: forceDecay, steps, retired })) changed = true;
   }
   let status = memoryCardStatus(card, cfg, now);
+  // 摘要卡的滚动窗口：超过天数 / 张数的卡直接丢（条目与原始问答另有存放）。
+  if (trimCardWindow(card, cfg, now)) changed = true;
+  status = memoryCardStatus(card, cfg, now);
   // 先记住压缩前的档位：100% 自动压缩到 90% 后，用户仍然应该看到「刚满过」的提醒。
   const peakLevel = status.level;
   if (status.ratio >= 1 && cfg.autoCompact) {
@@ -2523,13 +2590,17 @@ export function sessionAnchor(sessionId) {
   return SESSION_ANCHOR.test(anchored) ? anchored : undefined;
 }
 
-/** 手动加一条记忆（控制台用）。 */
-export function addManualMemory(card, { text, title = '', importance, scope = 'qq', tags = [], sessionId }, config = {}, now = Date.now(), evicted = null) {
+/** 手动加一条记忆（控制台用）。`raw` 只给记忆卡写入路径用：不脱敏、不自动标敏感。 */
+export function addManualMemory(card, { text, title = '', importance, scope = 'qq', tags = [], sessionId, room, entryId, raw = false, sourceId, sensitive }, config = {}, now = Date.now(), evicted = null) {
   const cfg = normalizeMemoryCardConfig(config);
   const anchor = sessionAnchor(sessionId);
   return addMemoryRecord(card, {
     source: 'manual',
-    sourceId: `manual:${hash(`${now}|${text}`, 12)}`,
+    sourceId: sourceId || `manual:${hash(`${now}|${text}`, 12)}`,
+    ...(room ? { room } : {}),
+    ...(entryId ? { entryId } : {}),
+    ...(sensitive === undefined ? {} : { sensitive }),
+    raw: raw === true,
     // 有会话锚点就写进 provenance.externalId，卡片据此反查原会话；
     // 没有就沿用旧的 `manual:<hash>`（既有调用方与历史记录不受影响）。
     ...(anchor === undefined ? {} : { provenance: { source: 'manual', at: iso(now), externalId: anchor } }),
@@ -2547,8 +2618,47 @@ export function addManualMemory(card, { text, title = '', importance, scope = 'q
   }, cfg, now, evicted);
 }
 
-/** 桥接进程调用：把一条 QQ 事件追加到 inbox（只追加，不做重活）。 */
-export function appendMemoryInboxEvent(paths, event = {}, { maxBytes = 1024 * 1024 } = {}) {
+/**
+ * 宫殿条目：每轮一张，正文是六栏全文（谁说了什么 / 我做了什么 / 我说了什么 / 我看到了什么 /
+ * 事实 / 意义），由归档账本投递到 MemPalace。
+ *
+ * 它**不进** card.records —— 卡的正文必须短（一行摘要），条目要全。这条记录只在归档账本里
+ * 出现一次：`project` 取房间名，`kind` 取模型给的材料类型（报错 / 决定 / 证据 …）。
+ *
+ * @returns 账本可序列化的记录，或 null（缺 id / 正文）。
+ */
+export function buildCardEntryRecord({ entryId, text, room, topic, at, sessionId, turn }, now = Date.now()) {
+  const id = String(entryId ?? '').trim().slice(0, 12);
+  const body = String(text ?? '').trim().slice(0, 4000);
+  if (!id || !body) return null;
+  const createdAt = timeOf(at, now);
+  const anchor = sessionAnchor(sessionId);
+  return {
+    id: `card_${id}`,
+    source: 'actmem-card',
+    sourceId: `card:${id}`,
+    platform: 'local',
+    scope: 'local',
+    kind: String(topic ?? '').trim().slice(0, 24) || 'card',
+    title: short(`记忆卡 · ${id}`, 80),
+    text: body,
+    tags: ['card', 'entry'],
+    importance: 60,
+    room: String(room ?? '').trim().slice(0, 8),
+    entryId: id,
+    createdAt: iso(createdAt),
+    lastSeenAt: iso(createdAt),
+    sensitive: false,
+    provenance: {
+      source: 'actmem-card',
+      at: iso(createdAt),
+      ...(anchor === undefined ? {} : { externalId: anchor }),
+      ...(Number.isInteger(turn) ? { note: `turn ${turn}` } : {}),
+    },
+  };
+}
+
+/** 桥接进程调用：把一条 QQ 事件追加到 inbox（只追加，不做重活）。 */export function appendMemoryInboxEvent(paths, event = {}, { maxBytes = 1024 * 1024 } = {}) {
   try {
     const text = redactForMemory(event.text, { scope: 'qq', maxChars: 500 });
     if (!text || text.startsWith('/')) return false;

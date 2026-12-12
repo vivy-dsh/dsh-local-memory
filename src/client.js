@@ -47,17 +47,17 @@ window.__ModuleLoader__.load({
       .mp-stat-value{display:block;font-size:22px;line-height:1.15;font-weight:650;letter-spacing:-.01em;font-variant-numeric:tabular-nums;word-break:break-word}
       .mp-stat-unit{margin-left:3px;font-size:11px;font-weight:500;color:var(--mp-fg3)}
       .mp-stat-label{display:block;margin-top:2px;font-size:11px;color:var(--mp-fg3)}
-      .mp-stat.ok .mp-stat-value{color:var(--mp-ok)}
-      .mp-stat.warn .mp-stat-value{color:var(--mp-warn)}
-      .mp-stat.bad .mp-stat-value{color:var(--mp-bad)}
+      .mp-stat.ok .mp-stat-value{color:color-mix(in srgb,var(--mp-ok) 72%,var(--mp-fg))}
+      .mp-stat.warn .mp-stat-value{color:color-mix(in srgb,var(--mp-warn) 72%,var(--mp-fg))}
+      .mp-stat.bad .mp-stat-value{color:color-mix(in srgb,var(--mp-bad) 72%,var(--mp-fg))}
       .mp-meter{height:9px;border-radius:999px;background:rgba(127,127,127,.18);overflow:hidden;margin:2px 0}
       .mp-meter-fill{height:100%;border-radius:999px;background:var(--mp-ok);transition:width .3s ease}
       .mp-meter-fill.warn{background:var(--mp-warn)}
       .mp-meter-fill.bad{background:var(--mp-bad)}
       .mp-chip{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;border:1px solid var(--mp-line-strong);font-size:11px;line-height:1.6;color:var(--mp-fg2);background:rgba(127,127,127,.06);white-space:nowrap}
-      .mp-chip.ok{color:var(--mp-ok);border-color:rgba(26,127,75,.35);background:rgba(26,127,75,.1)}
-      .mp-chip.warn{color:var(--mp-warn);border-color:rgba(168,106,0,.35);background:rgba(168,106,0,.1)}
-      .mp-chip.bad{color:var(--mp-bad);border-color:rgba(196,59,59,.35);background:rgba(196,59,59,.1)}
+      .mp-chip.ok{color:color-mix(in srgb,var(--mp-ok) 72%,var(--mp-fg));border-color:rgba(26,127,75,.35);background:rgba(26,127,75,.1)}
+      .mp-chip.warn{color:color-mix(in srgb,var(--mp-warn) 72%,var(--mp-fg));border-color:rgba(168,106,0,.35);background:rgba(168,106,0,.1)}
+      .mp-chip.bad{color:color-mix(in srgb,var(--mp-bad) 72%,var(--mp-fg));border-color:rgba(196,59,59,.35);background:rgba(196,59,59,.1)}
       .mp-chip.info{color:var(--mp-brand);border-color:color-mix(in srgb,var(--mp-brand) 35%,transparent);background:color-mix(in srgb,var(--mp-brand) 10%,transparent)}
       .mp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:9px 12px}
       .mp-grid.wide{grid-template-columns:repeat(auto-fit,minmax(258px,1fr))}
@@ -87,6 +87,33 @@ window.__ModuleLoader__.load({
       .mp-rec p{font-size:12.5px;color:var(--mp-fg2);white-space:pre-wrap;word-break:break-word}
       .mp-rec small{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:11px;color:var(--mp-fg3);word-break:break-word}
       .mp-rec>.mp-actions{margin-top:2px}
+      .mp-rec.mp-list-row{padding:10px 0;border:0;border-radius:0;background:transparent}
+      .mp-rec.mp-list-row+.mp-rec.mp-list-row{margin-top:0;border-top:1px solid var(--mp-line)}
+      .mp-rec.mp-list-row:hover{background:var(--mp-bg1)}
+      .mp-list-tools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px 10px;align-items:end;margin-bottom:9px}
+      .mp-list-tools>.mp-field:first-child{grid-column:span 2}
+      .mp-list-reset{margin-left:auto}
+      .mp-list-status{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-height:25px;margin-bottom:8px}
+      .mp-list-status>p{margin:0}
+      .mp-list-empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:14px;text-align:center;font-size:12px;color:var(--mp-fg3);border:1px dashed var(--mp-line-strong);border-radius:10px}
+      .mp-rec-head{display:flex;align-items:flex-start;gap:8px;min-width:0}
+      .mp-rec-check{width:15px;height:15px;margin:2px 0 0;flex:none;accent-color:var(--mp-brand)}
+      .mp-rec-title{flex:1 1 auto;min-width:0;font-size:13px;font-weight:620;word-break:break-word;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+      .mp-rec-actions{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:flex-end;gap:6px;margin-left:auto;flex:none}
+      .mp-rec-body{display:flex;flex-direction:column;gap:3px;min-width:0;padding-left:23px}
+      .mp-rec p.mp-rec-text,.mp-rec p.mp-rec-reply{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;text-wrap:pretty}
+      .mp-rec p.mp-rec-text{-webkit-line-clamp:3}
+      .mp-rec p.mp-rec-reply{color:var(--mp-fg3);-webkit-line-clamp:2}
+      .mp-rec p.mp-rec-text.open,.mp-rec p.mp-rec-reply.open{-webkit-line-clamp:unset;display:block}
+      .mp-rec-meta{font-variant-numeric:tabular-nums;color:var(--mp-fg2)}
+      .mp-rec-meta>span,.mp-rec-meta>time{white-space:nowrap}
+      .mp-rec-meta>time{font-weight:550}
+      .mp-rec-meta>time+span:not(.mp-chip)::before,.mp-rec-meta>span:not(.mp-chip)+span:not(.mp-chip)::before{content:"· ";color:var(--mp-fg3)}
+      .mp-linkbtn{appearance:none;background:none;border:0;border-radius:4px;padding:0;margin:2px 0 0;font:inherit;font-size:11.5px;font-weight:550;color:var(--mp-brand);text-align:left;cursor:pointer}
+      .mp-linkbtn:hover{text-decoration:underline}
+      .mp-linkbtn:focus-visible{outline:2px solid var(--mp-brand);outline-offset:2px}
+      .mp-pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--mp-line)}
+      .mp-pager>.mp-actions{margin:0}
       .mp-item{padding:9px 11px;border:1px solid var(--mp-line);border-radius:10px;background:var(--mp-bg);display:flex;flex-wrap:wrap;align-items:center;gap:7px;min-width:0}
       .mp-item+.mp-item{margin-top:7px}
       .mp-item>span{font-size:12.5px;color:var(--mp-fg2);word-break:break-word}
@@ -100,7 +127,7 @@ window.__ModuleLoader__.load({
       .mp-toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:8px;max-width:min(560px,92vw);padding:9px 14px;border-radius:10px;border:1px solid var(--mp-line-strong);background:var(--mp-bg);color:var(--mp-fg);font-size:12.5px;box-shadow:0 8px 28px rgba(16,24,40,.18);animation:mp-in .18s ease}
       .mp-toast::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--mp-ok);flex:none}
       @keyframes mp-in{from{opacity:0;transform:translate(-50%,-6px)}to{opacity:1;transform:translate(-50%,0)}}
-      @media(max-width:760px){.mp-head{flex-direction:column;gap:8px;padding:13px 14px 11px}.mp-dots{max-width:100%;justify-content:flex-start}.mp-alerts{padding:7px 14px 0}.mp-tabs{padding:0 8px;margin-top:7px}.mp-body{padding:11px 12px 20px}.mp-grid,.mp-grid.wide{grid-template-columns:1fr}.mp-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.mp-actions{gap:6px}.mp-btn{height:30px;padding:0 10px}}
+      @media(max-width:760px){.mp-head{flex-direction:column;gap:8px;padding:13px 14px 11px}.mp-dots{max-width:100%;justify-content:flex-start}.mp-alerts{padding:7px 14px 0}.mp-tabs{padding:0 8px;margin-top:7px}.mp-body{padding:11px 12px 20px}.mp-grid,.mp-grid.wide{grid-template-columns:1fr}.mp-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.mp-actions{gap:6px}.mp-btn{height:30px;padding:0 10px}.mp-list-tools{grid-template-columns:repeat(2,minmax(0,1fr))}.mp-list-tools>.mp-field:first-child{grid-column:span 2}.mp-rec-head{flex-wrap:wrap}.mp-rec-actions{margin-left:0;justify-content:flex-start}.mp-pager{flex-direction:column;align-items:flex-start}}
       @media(prefers-reduced-motion:reduce){.memory-panel *{transition:none!important;animation:none!important}}
     `
     async function request(path, body, signal) {
@@ -110,6 +137,73 @@ window.__ModuleLoader__.load({
       const data = await res.json()
       if (!res.ok || data.ok === false) { const error = new Error([data.error, data.hint].filter(Boolean).join('：') || `HTTP ${res.status}`); error.code = data.code || ''; throw error }
       return data
+    }
+    /* 记忆列表：排序与筛选都在浏览器半边。卡里 `snapshot.records` 的顺序是服务端契约
+       （初次互动/置顶/重要度优先，API 兼容），这里不改它，只派生一份能读成时间线的视图。 */
+    const PLATFORM_LABEL = { qq: 'QQ', bili: 'B站', shared: '共享', local: '本机', pet: '桌宠' }
+    const platformLabel = value => PLATFORM_LABEL[value] || value || '未知'
+    const LIST_DEFAULTS = { q: '', sort: 'newest', platform: 'all', clarity: 'all', status: 'all', flag: 'all', pageSize: 50, expanded: '' }
+    const LIST_SORTS = [['newest', '时间 · 最新→最早'], ['oldest', '时间 · 最早→最新'], ['importance', '重要度优先']]
+    const LIST_FLAGS = [['pinned', '置顶'], ['firstMet', '初次互动'], ['owner', '管理员互动'], ['merged', '合并事件'], ['initial', '最初互动']]
+    const LIST_PAGE_SIZES = [20, 50, 100]
+    const pad2 = value => String(value).padStart(2, '0')
+    function fmtStamp(value) {
+      const time = typeof value === 'number' ? value : Date.parse(String(value ?? ''))
+      if (!Number.isFinite(time)) return ''
+      const date = new Date(time)
+      return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`
+    }
+    // 没有 title 的记录用正文前 60 字当标题，正文里再放全文，同一段不显示两遍。
+    const headingOf = record => String(record.title || record.text || '').replace(/\s+/g, ' ').trim().slice(0, 60)
+    const recordTime = record => { const time = Date.parse(String(record?.createdAt ?? '')); return Number.isFinite(time) ? time : null }
+    const hasTag = (record, tag) => Array.isArray(record?.tags) && record.tags.includes(tag)
+    function listMatches(record, view) {
+      if (!record) return false
+      if (view.platform !== 'all' && String(record.platform ?? '') !== view.platform) return false
+      if (view.clarity !== 'all' && String(record.clarity ?? '') !== view.clarity) return false
+      if (view.status === 'active' && record.retiredAt) return false
+      if (view.status === 'retired' && !record.retiredAt) return false
+      if (view.flag === 'pinned' && record.pinned !== true) return false
+      if (view.flag === 'firstMet' && record.firstMet !== true) return false
+      if (view.flag === 'owner' && !hasTag(record, 'owner')) return false
+      if (view.flag === 'merged' && !hasTag(record, 'merged')) return false
+      if (view.flag === 'initial' && record.isInitial !== true) return false
+      const keyword = String(view.q ?? '').trim().toLowerCase()
+      if (!keyword) return true
+      const haystack = [record.title, record.text, record.botReply, record.room, record.entryId].filter(Boolean).join('\n').toLowerCase()
+      return haystack.includes(keyword)
+    }
+    function listSort(records, view) {
+      const sorted = [...records]
+      if (view.sort === 'importance') {
+        return sorted.sort((a, b) => {
+          const weight = (Number(b.importance) || 0) - (Number(a.importance) || 0)
+          if (weight) return weight
+          const left = recordTime(a), right = recordTime(b)
+          return left === null || right === null ? 0 : right - left
+        })
+      }
+      const direction = view.sort === 'newest' ? -1 : 1
+      // 时间相同就 return 0：sort 是稳定排序，原顺序是最后一道保险，不会因为翻页跳位。
+      return sorted.sort((a, b) => {
+        const left = recordTime(a), right = recordTime(b)
+        if (left === null && right === null) return 0
+        if (left === null) return 1
+        if (right === null) return -1
+        return left === right ? 0 : (left - right) * direction
+      })
+    }
+    function listCounts(records) {
+      const platforms = new Map(), clarity = new Map()
+      let retired = 0
+      for (const record of records) {
+        const platform = String(record?.platform ?? '')
+        const level = String(record?.clarity ?? '')
+        platforms.set(platform, (platforms.get(platform) || 0) + 1)
+        clarity.set(level, (clarity.get(level) || 0) + 1)
+        if (record?.retiredAt) retired += 1
+      }
+      return { platforms, clarity, retired }
     }
     function MemoryPanel() {
       const [snapshot, setSnapshot] = useState(null)
@@ -140,10 +234,13 @@ window.__ModuleLoader__.load({
       const [biliRefreshing, setBiliRefreshing] = useState(false)
       const [restoreNeedsRefresh, setRestoreNeedsRefresh] = useState(false)
       const [activeTab, setActiveTab] = useState('overview')
+      // 列表的筛选/排序/每页/展开状态：一个对象，改动一次只重渲染一次。
+      const [listView, setListView] = useState(LIST_DEFAULTS)
       const [pinnedProposals, setPinnedProposals] = useState(null)
       const refreshGeneration = useRef(0)
       const qqRevision = useRef(0)
       const bodyRef = useRef(null)
+      const listRef = useRef(null)
       const markQqDirty = () => { qqRevision.current++; setQqDirty(true) }
       const mergeQqStatus = data => setQqSync(current => current ? { ...data, config: current.config } : data)
       const refresh = useCallback(async () => {
@@ -353,12 +450,18 @@ window.__ModuleLoader__.load({
         const { kind = 'ghost', className, ...rest } = extra
         return h('button', { type: 'button', disabled: busy, onClick, ...rest, className: ['mp-btn', `mp-btn-${kind}`, className].filter(Boolean).join(' ') }, label)
       }
-      const selectedRecords = (snapshot?.records || []).filter(record => selected.includes(record.id))
+      const cardRecords = snapshot?.records || []
+      const listStats = listCounts(cardRecords)
+      // 「记忆列表」严格按时间：默认最早→最新，筛选/排序只派生视图，不改 card 里的顺序。
+      const filteredRecords = listSort(cardRecords.filter(record => listMatches(record, listView)), listView)
+      const selectedRecords = cardRecords.filter(record => selected.includes(record.id))
       const selectedHasNonOwner = selectedRecords.some(record => !record.tags?.includes('owner'))
       const selectedHasFirstMet = selectedRecords.some(record => record.firstMet)
-      const memoryPages = Math.max(1, Math.ceil((snapshot?.records?.length || 0) / 50))
+      const memoryPages = Math.max(1, Math.ceil(filteredRecords.length / listView.pageSize))
       const currentMemoryPage = Math.min(memoryPage, memoryPages - 1)
-      const pageRecords = (snapshot?.records || []).slice(currentMemoryPage * 50, (currentMemoryPage + 1) * 50)
+      const pageRecords = filteredRecords.slice(currentMemoryPage * listView.pageSize, (currentMemoryPage + 1) * listView.pageSize)
+      const filteredIds = new Set(filteredRecords.map(record => record.id))
+      const hiddenSelected = selectedRecords.filter(record => !filteredIds.has(record.id)).length
       const clarityLabels = { vivid: '清晰', clear: '清楚', fuzzy: '模糊', trace: '只剩印象', forgotten: '已遗忘' }
       const cx = (...parts) => parts.filter(Boolean).join(' ')
       const flatten = children => (Array.isArray(children) ? children.flat(Infinity) : [children])
@@ -415,7 +518,7 @@ window.__ModuleLoader__.load({
       const capacityLevel = Math.max(Number(snapshot?.status?.level) || 0, Number(snapshot?.status?.alertLevel) || 0)
       const capacityTone = percent >= 90 || capacityLevel >= 3 ? 'bad' : percent >= 70 || capacityLevel >= 2 ? 'warn' : 'ok'
       const firstMetLabel = `初次互动：${snapshot?.firstMet?.source === 'manual' ? '手动指定' : '尚无'}${snapshot?.firstMet?.at ? ` · ${snapshot.firstMet.at.slice(0, 10)}` : ''}`
-      const archivedCount = snapshot?.records?.length ?? 0
+      const archivedCount = cardRecords.length
       const dots = [
         snapshot ? h('span', { key: 'enabled', className: cx('mp-dot', snapshot.config?.enabled === false ? 'warn' : 'ok') }, snapshot.config?.enabled === false ? '记忆已关闭' : '记忆已启用') : h('span', { key: 'enabled', className: 'mp-dot' }, '正在读取'),
         snapshot ? h('span', { key: 'capacity', className: cx('mp-dot', capacityTone) }, `容量 ${percent}%`) : null,
@@ -425,11 +528,11 @@ window.__ModuleLoader__.load({
       ]
       const overview = () => {
         // 用服务端的 `recent`（按时间倒序）；`records` 是按置顶/重要度排的，不能拿来当「最近」。
-        const recent = snapshot?.recent?.length ? snapshot.recent : (snapshot?.records || []).slice(0, 5)
+        const recent = snapshot?.recent?.length ? snapshot.recent : listSort(cardRecords, { sort: 'newest' }).slice(0, 5)
         return [
           card('记忆状态', [
             snapshot ? h('div', { className: 'mp-stats' },
-              stat('衰减卡记录', snapshot.records.length, '条'),
+              stat('衰减卡记录', cardRecords.length, '条'),
               stat('衰减卡字数', snapshot.status?.chars ?? 0, '字'),
               stat('会话记忆', sessions.length, '个'),
               stat('可用备份', backups.length, '份')) : h('p', { className: 'mp-hint' }, '正在读取记忆卡…'),
@@ -453,10 +556,13 @@ window.__ModuleLoader__.load({
               : h('p', { className: 'mp-hint' }, '尚未启用归档出站。'),
             snapshot?.archiveOut?.lastError?.message ? h('p', { role: 'alert', className: 'mp-hint' }, `最近错误：${snapshot.archiveOut.lastError.message}`) : null,
           ], { key: 'archive-out' }),
-          card('最近记忆', recent.length ? recent.map(record => h('div', { key: record.id, className: 'mp-rec' },
-            h('strong', null, record.title || record.text),
-            record.text && record.title ? h('p', null, record.text) : null,
-            h('small', null, `${record.platform || ''} · ${clarityLabels[record.clarity] || record.clarity || ''}${record.importance != null ? ` · 重要度 ${record.importance}` : ''}${record.createdAt ? ` · ${String(record.createdAt).slice(0, 10)}` : ''}${record.pinned ? ' · 置顶' : ''}`))) : empty('尚无衰减记忆；在「记忆卡」页手动记录一条，或等待平台事件写入。'), { key: 'recent' }),
+          card('最近记忆', [
+            recent.length ? recent.map(record => h('div', { key: record.id, className: 'mp-rec' },
+              h('strong', null, record.title || record.text),
+              record.text && record.title ? h('p', null, record.text) : null,
+              h('small', null, `${record.room ? `[${record.room}] ` : ''}${record.entryId ? `#${record.entryId} · ` : ''}${platformLabel(record.platform)} · ${clarityLabels[record.clarity] || record.clarity || ''}${record.importance != null ? ` · 重要度 ${record.importance}` : ''}${record.createdAt ? ` · ${fmtStamp(record.createdAt) || String(record.createdAt).slice(0, 10)}` : ''}${record.pinned ? ' · 置顶' : ''}`))) : empty('尚无衰减记忆；在「记忆卡」页手动记录一条，或等待平台事件写入。'),
+            actions([button('查看全部记忆', () => goTab('card'))]),
+          ], { key: 'recent' }),
           card('隐私边界', [
             h('p', null, 'QQ 私聊始终不会进入 B站上下文；群聊记忆仅在显式开启且脱敏后才会跨平台使用。'),
             h('p', { className: 'mp-hint' }, `B站公开记忆进入 QQ：${snapshot?.config?.includeBiliInQq !== false ? '允许' : '关闭'}；QQ 群聊记忆进入 B站：${snapshot?.config?.includeQqInBili === true ? '允许' : '关闭'}。`),
@@ -469,19 +575,134 @@ window.__ModuleLoader__.load({
           ], { key: 'shortcuts' }),
         ]
       }
+      const changeList = patch => { setListView(current => ({ ...current, ...patch })); setMemoryPage(0) }
+      const resetList = () => { setListView(LIST_DEFAULTS); setMemoryPage(0) }
+      const listFiltered = Boolean(String(listView.q).trim()) || listView.platform !== 'all' || listView.clarity !== 'all'
+        || listView.status !== 'all' || listView.flag !== 'all' || listView.sort !== 'newest'
+      const listActiveLabels = [
+        String(listView.q).trim() ? `关键词「${String(listView.q).trim()}」` : '',
+        listView.platform !== 'all' ? `平台「${platformLabel(listView.platform)}」` : '',
+        listView.clarity !== 'all' ? `清晰度「${clarityLabels[listView.clarity] || listView.clarity}」` : '',
+        listView.status === 'active' ? '仅在用' : (listView.status === 'retired' ? '仅已入档' : ''),
+        listView.flag !== 'all' ? `标记「${(LIST_FLAGS.find(([id]) => id === listView.flag) || [null, listView.flag])[1]}」` : '',
+        listView.sort !== 'newest' ? `排序「${(LIST_SORTS.find(([id]) => id === listView.sort) || [null, listView.sort])[1]}」` : '',
+      ].filter(Boolean)
+      const memoryListRow = record => {
+        const body = String(record.text ?? '')
+        const reply = String(record.botReply ?? '')
+        const expanded = listView.expanded === record.id
+        // 折叠只是显示层：正文始终在 DOM 里（查找、读屏、复制都还能用全文）。
+        const foldable = body.length > 150 || reply.length > 100
+        return h('article', { key: record.id, className: 'mp-rec mp-list-row' },
+          h('div', { className: 'mp-rec-head' },
+            h('input', {
+              className: 'mp-rec-check', type: 'checkbox', disabled: busy,
+              checked: selected.includes(record.id), 'aria-label': `选择记忆：${record.title || record.text}`,
+              onChange: e => setSelected(current => e.target.checked ? [...current, record.id] : current.filter(id => id !== record.id)),
+            }),
+            h('strong', { className: 'mp-rec-title' }, headingOf(record)),
+            h('div', { className: 'mp-rec-actions' },
+              button(record.pinned ? '取消置顶' : '置顶', () => act({ action: 'pin', id: record.id, pinned: !record.pinned })),
+              // 「遗忘」逐行出现、每次都要二次确认，不该按罕见危险操作那样常驻红色（不然 50 行就是一条红带）。
+              button('遗忘', () => act({ action: 'forget', id: record.id }), { disabled: busy || record.pinned }))),
+          h('div', { className: 'mp-rec-body' },
+            body ? h('p', { className: cx('mp-rec-text', expanded && 'open') }, body) : null,
+            reply ? h('p', { className: cx('mp-rec-reply', expanded && 'open') }, `回复：${reply}`) : null,
+            // 时间放 meta 行第一位：每行一条竖线，竖扫就能读出时间线；其余字段用分隔符串起来。
+            h('small', { className: 'mp-rec-meta' },
+              record.createdAt ? h('time', { dateTime: record.createdAt }, fmtStamp(record.createdAt) || String(record.createdAt).slice(0, 10)) : null,
+              record.room ? h('span', null, `[${record.room}]`) : null,
+              record.entryId ? h('span', null, `#${record.entryId}`) : null,
+              h('span', null, platformLabel(record.platform)),
+              h('span', null, clarityLabels[record.clarity] || record.clarity || ''),
+              record.importance != null ? h('span', null, `重要度 ${record.importance}`) : null,
+              record.retiredAt ? chip('已入档') : null,
+              record.pinned ? chip('置顶', 'info') : null,
+              record.firstMet ? chip('初次互动', 'info') : (record.isInitial ? chip('最初互动') : null),
+              hasTag(record, 'owner') ? chip('管理员互动') : null,
+              hasTag(record, 'merged') ? chip('合并事件') : null),
+            foldable ? h('button', {
+              type: 'button', className: 'mp-linkbtn',
+              onClick: () => setListView(current => ({ ...current, expanded: expanded ? '' : record.id })),
+            }, expanded ? '收起' : '展开全文') : null))
+      }
+      const memoryListCard = () => card('记忆列表', [
+        h('div', { className: 'mp-list-tools', ref: listRef },
+          field('关键词', h('input', { 'aria-label': '搜索记忆', value: listView.q, placeholder: '标题、正文、房间或编号…', onChange: e => changeList({ q: e.target.value }) })),
+          field('排序', h('select', { 'aria-label': '排序方式', value: listView.sort, onChange: e => changeList({ sort: e.target.value }) },
+            ...LIST_SORTS.map(([id, label]) => h('option', { key: id, value: id }, label)))),
+          field('平台', h('select', { 'aria-label': '平台筛选', value: listView.platform, onChange: e => changeList({ platform: e.target.value }) },
+            h('option', { value: 'all' }, `全部平台（${cardRecords.length}）`),
+            ...['qq', 'bili', 'shared', 'local', 'pet']
+              .filter(platform => listStats.platforms.get(platform))
+              .map(platform => h('option', { key: platform, value: platform }, `${platformLabel(platform)}（${listStats.platforms.get(platform)}）`)))),
+          field('清晰度', h('select', { 'aria-label': '清晰度筛选', value: listView.clarity, onChange: e => changeList({ clarity: e.target.value }) },
+            h('option', { value: 'all' }, '全部清晰度'),
+            ...['vivid', 'clear', 'fuzzy', 'trace']
+              .filter(level => listStats.clarity.get(level))
+              .map(level => h('option', { key: level, value: level }, `${clarityLabels[level] || level}（${listStats.clarity.get(level)}）`)))),
+          field('归档', h('select', { 'aria-label': '归档筛选', value: listView.status, onChange: e => changeList({ status: e.target.value }) },
+            h('option', { value: 'all' }, '全部'),
+            h('option', { value: 'active' }, `仅在用（${cardRecords.length - listStats.retired}）`),
+            h('option', { value: 'retired' }, `仅已入档（${listStats.retired}）`))),
+          field('标记', h('select', { 'aria-label': '标记筛选', value: listView.flag, onChange: e => changeList({ flag: e.target.value }) },
+            h('option', { value: 'all' }, '全部标记'),
+            ...LIST_FLAGS.map(([id, label]) => h('option', { key: id, value: id }, label)))),
+          field('每页', h('select', { 'aria-label': '每页条数', value: String(listView.pageSize), onChange: e => changeList({ pageSize: Number(e.target.value) }) },
+            ...LIST_PAGE_SIZES.map(size => h('option', { key: size, value: String(size) }, `${size} 条`))))),
+        h('div', { className: 'mp-list-status' },
+          h('p', { className: 'mp-hint' }, listFiltered
+            ? `筛选后 ${filteredRecords.length} 条 · 共 ${cardRecords.length} 条`
+            : `共 ${cardRecords.length} 条`),
+          filteredRecords.length ? h('span', { className: 'mp-hint' }, `第 ${currentMemoryPage + 1} / ${memoryPages} 页`) : null,
+          selected.length ? h('p', { className: 'mp-hint' }, `已选择 ${selected.length} 条${hiddenSelected ? `（其中 ${hiddenSelected} 条不在当前筛选）` : ''}`) : null,
+          selected.length ? button('清除选择', () => setSelected([]), { kind: 'quiet' }) : null,
+          h('div', { className: 'mp-list-reset' }, filteredRecords.length ? button('重置筛选', resetList, { disabled: busy || !listFiltered }) : null)),
+        ...(filteredRecords.length === 0
+          ? [h('div', { key: 'empty', className: 'mp-list-empty' },
+            cardRecords.length === 0
+              ? '记忆卡里还没有记录；在下方「记录一条记忆」写一条，或等待平台事件写入。'
+              : `当前筛选（${listActiveLabels.join('、') || '全部'}）没有匹配到记忆。`,
+            cardRecords.length ? button('重置筛选', resetList) : null)]
+          : pageRecords.map(memoryListRow)),
+        memoryPages > 1 ? h('div', { className: 'mp-pager' },
+          h('span', { className: 'mp-hint' }, `第 ${currentMemoryPage + 1} / ${memoryPages} 页`),
+          actions([
+            button('上一页', () => { setMemoryPage(Math.max(0, currentMemoryPage - 1)); listRef.current?.scrollIntoView?.({ block: 'start' }) }, { disabled: busy || currentMemoryPage === 0 }),
+            button('下一页', () => { setMemoryPage(currentMemoryPage + 1); listRef.current?.scrollIntoView?.({ block: 'start' }) }, { disabled: busy || currentMemoryPage + 1 >= memoryPages }),
+          ])) : null,
+      ], { key: 'list', note: '按时间排序；筛选与排序只影响这个列表的显示，不改动卡里的记忆。' })
       const cardTab = () => [
-        card('记忆卡', [
-          h('p', null, '日常提示词使用衰减记忆卡，按平台和设置筛选。'),
-          h('div', { className: 'mp-stats' },
-            stat('记录', snapshot?.records?.length ?? 0, '条'),
-            stat('字数', snapshot?.status?.chars ?? 0, '字'),
-            stat('容量', percent, '%', capacityTone)),
-          snapshot?.status ? meter(percent, capacityTone) : null,
-          h('p', null, snapshot?.status ? `容量状态：${snapshot.status.levelLabel || '正常'} · ${snapshot.status.percent ?? 0}% · 最近整理：${snapshot.status.lastMaintenanceAt || '尚无'}` : '正在读取…'),
-          snapshot?.status && Math.max(Number(snapshot.status.level) || 0, Number(snapshot.status.alertLevel) || 0) > (Number(snapshot.status.acknowledgedLevel) || 0) ? actions([button('确认容量提醒', () => act({ action: 'ack', level: Math.max(Number(snapshot.status.level) || 0, Number(snapshot.status.alertLevel) || 0) }), { kind: 'primary' })]) : null,
-          actions([button('查看记忆卡原文', async () => { setBusy(true); try { setCardPreview(await request('/card/preview')); setError('') } catch (e) { setError(e.message) } finally { setBusy(false) } })]),
-          cardPreview ? h('div', null, cardPreview.truncated ? h('p', { className: 'mp-hint' }, '仅显示前 200 KB。') : null, pre(cardPreview.text || '（暂无记忆卡）')) : null,
-        ], { key: 'card' }),
+        memoryListCard(),
+        card('批量操作', [
+          h('p', null, firstMetLabel),
+          h('p', null, `已选择 ${selected.length} 条；初次互动只能选择管理员相关的记忆${selectedHasNonOwner ? '（当前包含其他记忆）' : ''}${selectedHasFirstMet ? '；初次互动记录不能直接合并' : ''}`),
+          h('p', { className: 'mp-hint' }, '每次合并最多 50 条，标记初次互动最多 20 条；这个位置不会自动产生，只能手动指定。'),
+          grid([
+            field('合并后的事件标题', h('input', { 'aria-label': '合并后的事件标题', value: mergeTitle, placeholder: '合并后的事件标题（可选）', onChange: e => setMergeTitle(e.target.value) })),
+            h('label', { className: 'mp-check' }, h('input', { 'aria-label': '合并后置顶', type: 'checkbox', checked: mergePinned, onChange: e => setMergePinned(e.target.checked) }), '合并后置顶'),
+          ], { wide: true }),
+          actions([
+            button('合并所选', () => act({ action: 'merge-memories', ids: selected, title: mergeTitle, pinned: mergePinned }), { disabled: busy || selected.length < 2 || selected.length > 50 || selectedHasFirstMet, kind: 'primary' }),
+            button('标记初次互动', () => act({ action: 'set-first-meet', ids: selected }), { disabled: busy || !selected.length || selected.length > 20 || selectedHasNonOwner }),
+            button('清除初次互动', () => act({ action: 'clear-first-meet' }), { kind: 'danger' }),
+            button('同步 B站公开记忆', async () => { setBiliRefreshing(true); try { await request('/bili/refresh', {}); await refresh() } catch (e) { setError(e.message) } finally { setBiliRefreshing(false) } }, { disabled: busy || biliRefreshing }),
+          ]),
+          biliRefreshing ? h('p', { role: 'status', className: 'mp-hint' }, 'B站公开记忆正在同步，其他记忆操作仍可使用。') : null,
+        ], { key: 'batch' }),
+        card('记录一条记忆', [
+          h('textarea', { value: text, onChange: e => setText(e.target.value), placeholder: '写下一条记忆', 'aria-label': '记忆内容' }),
+          grid([
+            field('重要度', h('input', { 'aria-label': '记忆重要度', type: 'number', min: 1, max: 100, value: importance, onChange: e => setImportance(Number(e.target.value)) })),
+            field('记忆范围', h('select', { value: scope, onChange: e => setScope(e.target.value), 'aria-label': '记忆范围' },
+              h('option', { value: 'qq' }, 'QQ'), h('option', { value: 'bili' }, 'B站'), h('option', { value: 'shared' }, '共享'))),
+          ]),
+          actions([
+            button('添加记忆', () => act({ action: 'add', text, scope, importance }), { disabled: busy || !text.trim() || importance < 1 || importance > 100, kind: 'primary' }),
+            button('整理记忆', () => act({ action: 'maintain' })),
+            button('压缩记忆', () => act({ action: 'compact' })),
+          ]),
+        ], { key: 'add' }),
         card('常驻提案', [
           h('p', null, pinnedProposals
             ? `待批 ${pinnedProposals.total ?? 0} 条 · 已常驻 ${pinnedProposals.pinnedCount ?? 0}/5`
@@ -503,51 +724,19 @@ window.__ModuleLoader__.load({
               button('拒绝', () => decidePin(item.id, 'rejected'), { disabled: busy }),
             ]))),
         ], { key: 'pins' }),
-        card('记录一条记忆', [
-          h('textarea', { value: text, onChange: e => setText(e.target.value), placeholder: '写下一条记忆', 'aria-label': '记忆内容' }),
-          grid([
-            field('重要度', h('input', { 'aria-label': '记忆重要度', type: 'number', min: 1, max: 100, value: importance, onChange: e => setImportance(Number(e.target.value)) })),
-            field('记忆范围', h('select', { value: scope, onChange: e => setScope(e.target.value), 'aria-label': '记忆范围' },
-              h('option', { value: 'qq' }, 'QQ'), h('option', { value: 'bili' }, 'B站'), h('option', { value: 'shared' }, '共享'))),
-          ]),
-          actions([
-            button('添加记忆', () => act({ action: 'add', text, scope, importance }), { disabled: busy || !text.trim() || importance < 1 || importance > 100, kind: 'primary' }),
-            button('整理记忆', () => act({ action: 'maintain' })),
-            button('压缩记忆', () => act({ action: 'compact' })),
-          ]),
-        ], { key: 'add' }),
-        card('初次互动与批量操作', [
-          h('p', null, firstMetLabel),
-          h('p', null, `已选择 ${selected.length} 条；初次互动只能选择管理员相关的记忆${selectedHasNonOwner ? '（当前包含其他记忆）' : ''}${selectedHasFirstMet ? '；初次互动记录不能直接合并' : ''}`),
-          h('p', { className: 'mp-hint' }, '每次合并最多 50 条，标记初次互动最多 20 条；这个位置不会自动产生，只能手动指定。'),
-          grid([
-            field('合并后的事件标题', h('input', { 'aria-label': '合并后的事件标题', value: mergeTitle, placeholder: '合并后的事件标题（可选）', onChange: e => setMergeTitle(e.target.value) })),
-            h('label', { className: 'mp-check' }, h('input', { 'aria-label': '合并后置顶', type: 'checkbox', checked: mergePinned, onChange: e => setMergePinned(e.target.checked) }), '合并后置顶'),
-          ], { wide: true }),
-          actions([
-            button('合并所选', () => act({ action: 'merge-memories', ids: selected, title: mergeTitle, pinned: mergePinned }), { disabled: busy || selected.length < 2 || selected.length > 50 || selectedHasFirstMet, kind: 'primary' }),
-            button('标记初次互动', () => act({ action: 'set-first-meet', ids: selected }), { disabled: busy || !selected.length || selected.length > 20 || selectedHasNonOwner }),
-            button('清除初次互动', () => act({ action: 'clear-first-meet' }), { kind: 'danger' }),
-            button('同步 B站公开记忆', async () => { setBiliRefreshing(true); try { await request('/bili/refresh', {}); await refresh() } catch (e) { setError(e.message) } finally { setBiliRefreshing(false) } }, { disabled: busy || biliRefreshing }),
-          ]),
-          biliRefreshing ? h('p', { role: 'status', className: 'mp-hint' }, 'B站公开记忆正在同步，其他记忆操作仍可使用。') : null,
-        ], { key: 'batch' }),
-        card(`记忆列表 · 第 ${currentMemoryPage + 1} / ${memoryPages} 页`, [
-          h('p', { className: 'mp-hint' }, `每页最多 50 条；跨页选择会保留。已选择 ${selected.length} 条。`),
-          actions([
-            button('记忆上一页', () => setMemoryPage(Math.max(0, currentMemoryPage - 1)), { disabled: busy || currentMemoryPage === 0 }),
-            button('记忆下一页', () => setMemoryPage(currentMemoryPage + 1), { disabled: busy || currentMemoryPage + 1 >= memoryPages }),
-          ]),
-          ...pageRecords.map(record => h('article', { key: record.id, className: 'mp-rec' },
-            h('label', { className: 'mp-check' }, h('input', { type: 'checkbox', checked: selected.includes(record.id), disabled: busy, onChange: e => setSelected(current => e.target.checked ? [...current, record.id] : current.filter(id => id !== record.id)), 'aria-label': `选择记忆：${record.title || record.text}` }), '选择'),
-            h('strong', null, record.title || record.text), h('p', null, record.text),
-            h('small', null, `${record.platform || ''} · ${clarityLabels[record.clarity] || record.clarity || ''}${record.importance != null ? ` · 重要度 ${record.importance}` : ''}${record.createdAt ? ` · ${String(record.createdAt).slice(0, 10)}` : ''}${record.tags?.includes('owner') ? ' · 管理员互动' : ''}${record.tags?.includes('merged') ? ' · 合并事件' : ''}${record.firstMet ? ' · 初次互动' : record.isInitial ? ' · 最初互动' : ''}${record.pinned ? ' · 置顶' : ''}`),
-            record.botReply ? h('p', null, `回复：${record.botReply}`) : null,
-            actions([
-              button(record.pinned ? '取消置顶' : '置顶', () => act({ action: 'pin', id: record.id, pinned: !record.pinned })),
-              button('遗忘', () => act({ action: 'forget', id: record.id }), { disabled: busy || record.pinned, kind: 'danger' }),
-            ]))),
-        ], { key: 'list' }),
+        card('卡片现状', [
+          h('p', null, '日常提示词使用衰减记忆卡，按平台和设置筛选。'),
+          h('div', { className: 'mp-stats' },
+            stat('记录', cardRecords.length, '条'),
+            stat('已入档', listStats.retired, '条'),
+            stat('字数', snapshot?.status?.chars ?? 0, '字'),
+            stat('容量', percent, '%', capacityTone)),
+          snapshot?.status ? meter(percent, capacityTone) : null,
+          h('p', null, snapshot?.status ? `容量状态：${snapshot.status.levelLabel || '正常'} · ${snapshot.status.percent ?? 0}% · 最近整理：${snapshot.status.lastMaintenanceAt || '尚无'}` : '正在读取…'),
+          snapshot?.status && Math.max(Number(snapshot.status.level) || 0, Number(snapshot.status.alertLevel) || 0) > (Number(snapshot.status.acknowledgedLevel) || 0) ? actions([button('确认容量提醒', () => act({ action: 'ack', level: Math.max(Number(snapshot.status.level) || 0, Number(snapshot.status.alertLevel) || 0) }), { kind: 'primary' })]) : null,
+          actions([button('查看记忆卡原文', async () => { setBusy(true); try { setCardPreview(await request('/card/preview')); setError('') } catch (e) { setError(e.message) } finally { setBusy(false) } })]),
+          cardPreview ? h('div', null, cardPreview.truncated ? h('p', { className: 'mp-hint' }, '仅显示前 200 KB。') : null, pre(cardPreview.text || '（暂无记忆卡）')) : null,
+        ], { key: 'card' }),
       ]
       const sessionTab = () => {
         const topics = session?.value?.activeTopics || []
