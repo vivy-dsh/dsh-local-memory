@@ -1,5 +1,7 @@
 # dsh-local-memory
 
+> 2026-12-13 注：SurfCore 与 `dsh-surfcore-adapter` 已退役；下文提到的 SurfCore 传输层/适配层为遗留兼容，`SURFCORE_*` 环境变量与路径保留。现行渠道见 `plugins/dsh-surfchannel/`。
+
 `dsh-local-memory` 负责 DSH 里的社交记忆与会话记忆。它从 SurfCore v0.8.6 的
  `src/memory-card.js`、`src/bili-memory.js`、`src/session-map.js`、
  `src/conversation-closure.js`、`src/slang-learner.js`、`src/history-catchup.js`、
@@ -25,8 +27,8 @@
 
 - 人格 / 角色 / 桌宠（`persona`、`role`、`pet`、`character-persona`）不迁移，也不在新代码中引用。
   记忆卡里历史数据的 `pet` / `scope: 'pet'` 只是旧数据标签，用于归档和过滤，不是桌宠模块。
-- QQ 账号、B 站登录、消息收发、token 预算/守卫/账本仍由 SurfCore 传输层负责。
-- 问答归属（`question-answers.js`）属于 QQ 交互和权限，留在 SurfCore。
+- QQ 账号、B 站登录、消息收发、token 预算/守卫/账本原由 SurfCore 传输层负责（SurfCore 已退役，现行渠道见 `dsh-surfchannel`）。
+- 问答归属（`question-answers.js`）属于 QQ 交互和权限，原留在 SurfCore（退休后仅作遗留兼容说明）。
 
 ## 状态布局
 
@@ -58,7 +60,7 @@ DSH_HOME/memory/
 │   ├── bili-memory.json|md
 │   └── bili-memory-brief.md
 ├── inbox/
-│   ├── qq-public-feed.jsonl        # SurfCore 写入、插件读取的公开群消息流
+│   ├── qq-public-feed.jsonl        # 公开群消息流（历史上由 SurfCore 写入，插件读取）
 │   ├── alignments.json             # 身份对齐
 │   └── social-v2.json              # 旧会话记忆来源
 ├── backups/                        # 记忆卡、B 站分享历史、会话整库等备份
@@ -206,7 +208,7 @@ POST /history/catchup /context/snapshot
 ## 组件内部 API
 
 前缀 `/dsh-memory/internal`，仅回环地址，且要求请求头 `x-component-token` 与
-`$DSH_HOME/memory/runtime.json` 中的令牌一致。该接口供 SurfCore 适配层和本地工具调用：
+`$DSH_HOME/memory/runtime.json` 中的令牌一致。该接口原供 SurfCore 适配层（已退役）和本地工具调用：
 
 ```text
 GET  /health
